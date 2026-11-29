@@ -98,7 +98,7 @@ const BLOCK_TAGS = new Set([
 ]);
 
 /** Quill's per-item marker placeholder — editor chrome, never content. */
-const MARKER_SELECTOR = "span.ql-ui";
+export const MARKER_SELECTOR = "span.ql-ui";
 
 /** `class="ql-indent-3"` → 3. Quill expresses nesting depth this way. */
 function indentLevelOf(item: Element): number {
@@ -120,7 +120,7 @@ function isBlockElement(node: Node | null): boolean {
  * the HTML; no renderer has ever shown them, and under `pre-wrap` they would
  * become visible blank lines.
  */
-function stripInterBlockWhitespace(root: Element): boolean {
+export function stripInterBlockWhitespace(root: Element): boolean {
     let changed = false;
     const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const doomed: Text[] = [];

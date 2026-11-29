@@ -25,7 +25,9 @@ export type ReviewBlockerSection =
     | "status"
     | "format"
     | "permission"
-    | "general";
+    | "general"
+    /** Céluma 1.5 (#92): advisory only — fields that still equal their template defaults. */
+    | "template_defaults";
 
 export interface ReviewBlocker {
     /** Stable id (backend code when there is one) — also the React key. */
@@ -55,6 +57,7 @@ export const REVIEW_SECTION_ACTION: Record<ReviewBlockerSection, string | null> 
     format: null,
     permission: null,
     general: null,
+    template_defaults: "Ir al campo",
 };
 
 export interface ReviewPrecheckInput {
