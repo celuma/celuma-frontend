@@ -110,6 +110,16 @@ import { PERMS } from "../../lib/rbac";
 import { getErrorMessage, formatHttpError, sanitizeErrorMessage, spanishOr } from "../../lib/api_error";
 import { reviewSubmissionPrecheck, type ReviewBlocker } from "../../lib/review_submission";
 import ReviewSubmissionBlockers from "./review_submission_blockers";
+import {
+    buildTemplateDefaultBaseline,
+    fieldsMatchingTemplateDefaults,
+    frozenTemplateOfReport,
+    templateDefaultCueId,
+    templateDefaultFieldId,
+    templateDefaultsAdvisory,
+    type TemplateDefaultScope,
+} from "./template_defaults";
+import TemplateDefaultCue from "./template_default_cue";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -312,6 +322,10 @@ const cardTitleStyle: CSSProperties = {
 const fieldCaptionStyle: CSSProperties = {
     fontSize: 13, fontWeight: 600, color: tokens.textPrimary, marginBottom: 8,
 };
+// Céluma 1.5 (#92): the same caption with room for the "Coincide con la plantilla" cue.
+const fieldCaptionRowStyle: CSSProperties = {
+    ...fieldCaptionStyle, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8,
+};
 
 // ---------------------------------------------------------------------------
 // Main component
@@ -345,6 +359,11 @@ const ReportEditor: React.FC = () => {
     const [sectionContent, setSectionContent] = useState<Record<string, string | TemplateImageItem[]>>({});
     // Céluma 1.5 (#90): table sections excluded from the rendered report (absent = included).
     const [excludedTables, setExcludedTables] = useState<Record<string, true>>({});
+    // Céluma 1.5 (#92): the clinical template whose defaults this report started from — the
+    // report's own frozen `rendering_snapshot.template`, or, before the first save, the template
+    // the bootstrap read (the backend freezes exactly that one or refuses with 409). Set only by
+    // the loader; never the live template of an existing report. Null = no reliable baseline.
+    const [templateDefaultsSource, setTemplateDefaultsSource] = useState<Record<string, unknown> | null>(null);
 
     // Which figure control must hold focus after a reorder (see moveImage).
     const pendingFigureFocus = useRef<{ key: string; direction: "up" | "down" } | null>(null);
@@ -770,6 +789,7 @@ const ReportEditor: React.FC = () => {
         (async () => {
             setLoadingData(true);
             setLoadError(null);
+            setTemplateDefaultsSource(null);
             // #68: whatever is loaded now is the saved baseline.
             markSaved(editRevisionRef.current);
             setSaveFailure(null);
@@ -813,6 +833,8 @@ const ReportEditor: React.FC = () => {
 
                     setFullData(full);
                     setEnvelope(full.report);
+                    // #92: the defaults baseline is the version's own frozen snapshot only.
+                    setTemplateDefaultsSource(frozenTemplateOfReport(full.report?.report));
                     if (full.report?.title) {
                         setReportTitle(full.report.title);
                         setTitleWasManuallySet(true);
@@ -1002,6 +1024,12 @@ const ReportEditor: React.FC = () => {
                                 // also refuses (409) if the order's template changed meanwhile.
                                 setV2CreationTemplateId(templateId);
                                 setV2CreationTemplateHash(tpl.template_hash);
+                                // #92: the snapshot-to-be (same response as the hash echoed on create).
+                                setTemplateDefaultsSource(
+                                    tmplRaw && typeof tmplRaw === "object"
+                                        ? (tmplRaw as unknown as Record<string, unknown>)
+                                        : null,
+                                );
 
                                 // The resolved presentation arrives in the same response—without
                                 // chaining calls that can partially fail.
@@ -1640,11 +1668,46 @@ const ReportEditor: React.FC = () => {
     }, [envelope?.status, envelope?.id, envelope?.open_amendment, envelope?.report?.amendment?.change_note,
         legacyAuthoringBlocked, amendmentNote, letterheadDirty, orderReviewers]);
 
+    // Céluma 1.5 (#92): editable fields whose value still equals the default frozen in this report's
+    // template snapshot. Advisory only — never part of `submitPrecheck`, so it cannot stop a submission.
+    const templateDefaultBaseline = useMemo(
+        () => buildTemplateDefaultBaseline(templateDefaultsSource),
+        [templateDefaultsSource],
+    );
+    const templateDefaultMatches = useMemo(
+        () => (loadingData || isReadOnly
+            ? []
+            : fieldsMatchingTemplateDefaults(templateDefaultBaseline, { template, baseValues, sectionContent })),
+        [loadingData, isReadOnly, templateDefaultBaseline, template, baseValues, sectionContent],
+    );
+    const templateDefaultMatchIds = useMemo(
+        () => new Set(templateDefaultMatches.map((m) => m.id)),
+        [templateDefaultMatches],
+    );
+    /** Props of an eligible field's wrapper: a findable target, and a described group while it matches. */
+    const templateFieldProps = (scope: TemplateDefaultScope, key: string, label: string) => {
+        const id = templateDefaultFieldId(scope, key);
+        const matched = templateDefaultMatchIds.has(id);
+        return {
+            "data-template-field": id,
+            ...(matched
+                ? { role: "group", "aria-label": label, "aria-describedby": templateDefaultCueId(id) }
+                : {}),
+        };
+    };
+    const templateCue = (scope: TemplateDefaultScope, key: string) => {
+        const id = templateDefaultFieldId(scope, key);
+        return templateDefaultMatchIds.has(id) ? <TemplateDefaultCue fieldId={id} /> : null;
+    };
+
     const submissionBlockers = useMemo<ReviewBlocker[]>(() => {
         if (envelope?.status !== "DRAFT") return [];
-        if (!submitRejection) return submitPrecheck;
-        return [submitRejection, ...submitPrecheck.filter((b) => b.id !== submitRejection.id)];
-    }, [envelope?.status, submitRejection, submitPrecheck]);
+        const advisory = templateDefaultsAdvisory(templateDefaultMatches);
+        const listed = submitRejection
+            ? [submitRejection, ...submitPrecheck.filter((b) => b.id !== submitRejection.id)]
+            : submitPrecheck;
+        return advisory ? [...listed, advisory] : listed;
+    }, [envelope?.status, submitRejection, submitPrecheck, templateDefaultMatches]);
 
     /** Takes the user to the section a blocker belongs to. */
     const goToBlocker = useCallback((blocker: ReviewBlocker) => {
@@ -1675,11 +1738,25 @@ const ReportEditor: React.FC = () => {
             case "status":
                 window.location.reload();
                 return;
+            case "template_defaults": {
+                // #92: the first field that still matches its default (the editor's own control).
+                const first = templateDefaultMatches[0];
+                const field = first
+                    ? document.querySelector<HTMLElement>(`[data-template-field="${CSS.escape(first.id)}"]`)
+                    : null;
+                if (field) {
+                    field.scrollIntoView?.({ behavior: "smooth", block: "center" });
+                    const control = field.querySelector<HTMLElement>(".ql-editor, textarea:not([disabled]), input:not([disabled])");
+                    (control ?? field).focus?.({ preventScroll: true });
+                    return;
+                }
+                break;
+            }
             default:
                 break;
         }
         focusIn(submissionBlockersRef.current);
-    }, [fullData?.order?.id, navigate]);
+    }, [fullData?.order?.id, navigate, templateDefaultMatches]);
 
     /** After a blocked submission: focus the section when it is on this page, else the list itself. */
     const focusFirstSection = useCallback((blocker: ReviewBlocker) => {
@@ -2852,19 +2929,25 @@ const ReportEditor: React.FC = () => {
                                             `text` type does not tell prose from names, identifiers or codes. */}
                                         {hasCustomFields && (
                                             <div className="re-grid-2">
-                                                {customBaseFields.map(({ key, field }) => (
-                                                    <FloatingCaptionInput
-                                                        key={key}
-                                                        label={field.label}
-                                                        value={baseValues[key] ?? ""}
-                                                        disabled={isReadOnly}
-                                                        type={field.type === "numeric" ? "number" : "text"}
-                                                        onChange={(e) => {
-                                                            setBaseValues((prev) => ({ ...prev, [key]: e.target.value }));
-                                                            markEdited();
-                                                        }}
-                                                    />
-                                                ))}
+                                                {customBaseFields.map(({ key, field }) => {
+                                                    const cue = templateCue("base", key);
+                                                    return (
+                                                        <div key={key} data-template-field={templateDefaultFieldId("base", key)}>
+                                                            <FloatingCaptionInput
+                                                                label={field.label}
+                                                                value={baseValues[key] ?? ""}
+                                                                disabled={isReadOnly}
+                                                                type={field.type === "numeric" ? "number" : "text"}
+                                                                aria-describedby={cue ? templateDefaultCueId(templateDefaultFieldId("base", key)) : undefined}
+                                                                onChange={(e) => {
+                                                                    setBaseValues((prev) => ({ ...prev, [key]: e.target.value }));
+                                                                    markEdited();
+                                                                }}
+                                                            />
+                                                            {cue && <div style={{ marginTop: 6 }}>{cue}</div>}
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
                                         )}
                                     </div>
@@ -2877,8 +2960,11 @@ const ReportEditor: React.FC = () => {
 
                                     if (section.type === "richtext") {
                                         return (
-                                            <div key={key}>
-                                                <div style={fieldCaptionStyle}>{section.label}</div>
+                                            <div key={key} {...templateFieldProps("section", key, section.label)}>
+                                                <div style={fieldCaptionRowStyle}>
+                                                    <span>{section.label}</span>
+                                                    {templateCue("section", key)}
+                                                </div>
                                                 <CelumaRichText
                                                     value={val}
                                                     onChange={(html, source) => {
@@ -2974,8 +3060,11 @@ const ReportEditor: React.FC = () => {
 
                                     if (section.type === "text") {
                                         return (
-                                            <div key={key}>
-                                                <div style={fieldCaptionStyle}>{section.label}</div>
+                                            <div key={key} {...templateFieldProps("section", key, section.label)}>
+                                                <div style={fieldCaptionRowStyle}>
+                                                    <span>{section.label}</span>
+                                                    {templateCue("section", key)}
+                                                </div>
                                                 <CelumaTextArea
                                                     value={val}
                                                     disabled={isReadOnly}
@@ -2992,18 +3081,21 @@ const ReportEditor: React.FC = () => {
                                     }
 
                                     if (section.type === "numeric") {
+                                        const cue = templateCue("section", key);
                                         return (
-                                            <div key={key}>
+                                            <div key={key} data-template-field={templateDefaultFieldId("section", key)}>
                                                 <FloatingCaptionInput
                                                     label={section.label}
                                                     type="number"
                                                     value={val}
                                                     disabled={isReadOnly}
+                                                    aria-describedby={cue ? templateDefaultCueId(templateDefaultFieldId("section", key)) : undefined}
                                                     onChange={(e) => {
                                                         setSectionContent((prev) => ({ ...prev, [key]: e.target.value }));
                                                         markEdited();
                                                     }}
                                                 />
+                                                {cue && <div style={{ marginTop: 6 }}>{cue}</div>}
                                             </div>
                                         );
                                     }
