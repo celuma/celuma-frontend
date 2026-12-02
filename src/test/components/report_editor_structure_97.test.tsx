@@ -299,6 +299,24 @@ describe("#97 — structure panel", () => {
         expect((sent.base as Record<string, Record<string, unknown>>).expediente.is_visible).toBe(false);
     });
 
+    it("the band layout follows the frozen template unless this report overrides it, and resets", async () => {
+        const reportBody = body({ rendering_snapshot: { schema_version: 2, template: { ...FROZEN, band_layout: "lines" }, presentation: PRESENTATION } });
+        await open(reportBody);
+        expand();
+        const select = within(panel()).getByTestId("structure-band-layout");
+        expect(select.textContent).toContain("Plantilla: Por líneas");
+        await pick(select, "Continuo");
+        expect(screen.getByTestId("report-structure-summary").textContent).toContain("1 ajuste propio");
+        let sent = await save();
+        expect(sent.report_layout).toEqual({ version: 1, band_layout: "continuous" });
+        expect((sent.rendering_snapshot as { template: Record<string, unknown> }).template.band_layout).toBe("lines");
+
+        await pick(within(panel()).getByTestId("structure-band-layout"), "Según plantilla: Por líneas");
+        vi.mocked(reportService.saveReportVersion).mockClear();
+        sent = await save();
+        expect(sent.report_layout).toBeUndefined();
+    });
+
     it("read-only states show the structure without editing controls", async () => {
         await open(body({ report_layout: { version: 1, repeat: { order_code: true } } }), "IN_REVIEW");
         expect(screen.getByTestId("report-structure-toggle").textContent).toContain("Ver estructura");
@@ -307,6 +325,7 @@ describe("#97 — structure panel", () => {
         expect(within(panel()).queryByRole("button", { name: /^Subir / })).toBeNull();
         const repeat = within(panel()).getByTestId("structure-repeat-order_code");
         expect((repeat.closest(".ant-select") ?? repeat).className).toContain("ant-select-disabled");
+        expect(within(panel()).getByTestId("structure-band-layout").className).toContain("ant-select-disabled");
         // The format can still be read, never changed.
         fireEvent.click(within(panel()).getByRole("button", { name: "Formato de Paciente" }));
         expect((await screen.findByTestId("band-style-apply")).closest("button")?.disabled).toBe(true);

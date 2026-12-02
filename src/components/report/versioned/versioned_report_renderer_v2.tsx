@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, forwardRef, useImperativeHandle, type CSSProperties } from "react";
 import type { ReportEnvelope, ReportSectionText, TemplateImageItem } from "../../../models/report";
 import { isSectionIncludedInReport, PREDEFINED_BASE_KEYS, resolveBaseFieldLabel, resolveSignatureMetadata } from "../../../models/report";
-import { BAND_STYLE_DEFAULTS, effectiveFirstPageStyleFor, parseReportLayout, resolveEffectiveReportTemplate } from "../report_layout";
+import { BAND_STYLE_DEFAULTS, effectiveBandLayoutFor, effectiveFirstPageStyleFor, parseReportLayout, resolveEffectiveReportTemplate } from "../report_layout";
 import { markdownTableToHtml } from "../table_utils";
 import {
     RICH_TEXT_CONTENT_CLASS,
@@ -395,6 +395,8 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                 fontFamily: fontFamilyCss((presentation.style.typography ?? DEFAULT_TYPOGRAPHY).font_family),
                 fontSizePt: REPEATED_BAND_FONT_PT,
                 color: "#000",
+                // #97: one layout for the whole band (report → frozen template → continuous).
+                layout: effectiveBandLayoutFor(effectValidation.snapshot.template, parseReportLayout(report.report ?? {})),
             };
             const contentData = report.report ?? { base: {}, sections: {} };
             const signatureMeta = resolveSignatureMetadata(

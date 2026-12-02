@@ -119,6 +119,8 @@ export interface ReportTemplateJSON {
     section_order: string[];
     /** Optional signature configuration. Absent / partial documents resolve to false/false. */
     signatureMetadata?: SignatureMetadata;
+    /** Céluma 1.5 (#97): continuation-band layout for new reports; absent = "continuous". */
+    band_layout?: "continuous" | "lines";
 }
 
 /** Template returned from GET /api/v1/reports/templates/ (list) */

@@ -6,7 +6,7 @@
  * nothing is chosen. Fields also reorder with keyboard buttons. Synthetic data only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import ReportTemplates from "../../pages/report_templates";
 import * as reportService from "../../services/report_service";
@@ -206,5 +206,24 @@ describe("template configuration — continuation-band formatting (#97)", () => 
         fireEvent.click(screen.getByRole("button", { name: "Ver las páginas siguientes" }));
         expect(screen.getByTestId("template-preview-viewport").dataset.previewView).toBe("continuation");
         expect(screen.getByRole("button", { name: "Ver las páginas siguientes" }).getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("the band layout is a template default: «Por líneas» is stored, «Continuo» removes the key", async () => {
+        mockTemplate();
+        await openTemplate();
+        const select = screen.getByTestId("template-band-layout");
+        expect(select.textContent).toContain("Continuo");
+        await pick(select, "Por líneas");
+        let saved = await saveTemplate() as unknown as Record<string, unknown>;
+        expect(saved.band_layout).toBe("lines");
+        vi.restoreAllMocks();
+        cleanup();
+
+        mockTemplate({ ...TEMPLATE_JSON, band_layout: "lines" });
+        await openTemplate();
+        expect(screen.getByTestId("template-band-layout").textContent).toContain("Por líneas");
+        await pick(screen.getByTestId("template-band-layout"), "Continuo (predeterminado)");
+        saved = await saveTemplate() as unknown as Record<string, unknown>;
+        expect("band_layout" in saved).toBe(false);
     });
 });

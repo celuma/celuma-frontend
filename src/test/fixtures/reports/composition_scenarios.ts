@@ -50,6 +50,8 @@ export interface CompositionScenario {
     amendment?: boolean;
     /** Céluma 1.5 (#97): template defaults of the continuation band, per base field. */
     templateBandStyle?: Record<string, Record<string, unknown>>;
+    /** Céluma 1.5 (#97): the frozen template's continuation-band layout (`template_json.band_layout`). */
+    templateBandLayout?: "continuous" | "lines";
     /** Céluma 1.5 (#97): the report's own `report_layout` block (stored verbatim). */
     reportLayout?: Record<string, unknown>;
     /** Céluma 1.5 (#97): labels of base fields in the frozen template (e.g. a long label). */
@@ -187,6 +189,7 @@ export function buildCompositionReport(s: CompositionScenario): ReportEnvelope {
     for (const [key, style] of Object.entries(s.templateBandStyle ?? {})) {
         if (snapshot.template.base[key]) snapshot.template.base[key] = { ...snapshot.template.base[key], band_style: style };
     }
+    if (s.templateBandLayout) (snapshot.template as Record<string, unknown>).band_layout = s.templateBandLayout;
     if (s.reportLayout) (content as unknown as Record<string, unknown>).report_layout = s.reportLayout;
     for (const [key, label] of Object.entries(s.labels ?? {})) {
         if (snapshot.template.base[key]) snapshot.template.base[key] = { ...snapshot.template.base[key], label };

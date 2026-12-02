@@ -11,7 +11,7 @@
  * the content width (owner correction 2026-10-30, #45; it was right-aligned before).
  */
 import { formatSignedDate } from "../signature_format";
-import type { ResolvedBandStyle } from "../report_layout";
+import type { BandLayout, ResolvedBandStyle } from "../report_layout";
 
 /** Maximum signature image area (owner-reviewed #14 design: 45 mm x 12 mm). */
 export const SIGNATURE_IMAGE_MAX_WIDTH_MM = 45;
@@ -33,6 +33,8 @@ export interface RepeatedBandStyle {
     fontFamily: string;
     fontSizePt: number;
     color: string;
+    /** Céluma 1.5 (#97): `lines` stacks one pair per line (like page 1); absent/`continuous` = flowing. */
+    layout?: BandLayout;
 }
 
 /**
@@ -61,7 +63,16 @@ export function buildRepeatedFieldsBand(rows: RepeatedFieldRow[], style: Repeate
     band.style.fontSize = `${style.fontSizePt}pt`;
     band.style.lineHeight = "1.25";
     band.style.color = "#000";
-    if (rows.some((row) => row.style && row.style.size_pt !== style.fontSizePt)) band.style.alignItems = "baseline";
+    const lines = style.layout === "lines";
+    if (lines) {
+        // One label/value pair per line, in display order, like the general-data rows of page 1;
+        // a long value wraps inside its own line. Same font, rule and padding as the flowing band.
+        band.dataset.bandLayout = "lines";
+        band.style.flexDirection = "column";
+        band.style.flexWrap = "nowrap";
+    } else if (rows.some((row) => row.style && row.style.size_pt !== style.fontSizePt)) {
+        band.style.alignItems = "baseline";
+    }
     rows.forEach((row) => {
         const item = document.createElement("div");
         item.dataset.repeatedField = row.key;

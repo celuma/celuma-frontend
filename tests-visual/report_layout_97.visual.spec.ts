@@ -25,7 +25,7 @@ const OUT = process.env.CELUMA_97_OUT;
 const PX_PER_PT = 96 / 72;
 const PX_PER_MM = 96 / 25.4;
 
-interface BandItem { key: string; fontPx: number; weight: string; italic: boolean; underline: boolean; lines: number; clipped: boolean; inside: boolean }
+interface BandItem { key: string; fontPx: number; weight: string; italic: boolean; underline: boolean; lines: number; clipped: boolean; inside: boolean; top: number; bottom: number; left: number }
 interface PageFacts {
     bandTop: number | null;
     bandBottom: number | null;
@@ -79,6 +79,9 @@ async function load(page: Page, scenario: CompositionScenario, name?: string): P
                             underline: cs.textDecorationLine.includes("underline"),
                             lines: lines(i),
                             clipped: i.scrollWidth > i.clientWidth + 1 || i.scrollHeight > i.clientHeight + 1,
+                            top: r.top,
+                            bottom: r.bottom,
+                            left: r.left - bandRect!.left,
                             inside: r.left >= bandRect!.left - 0.5 && r.right <= bandRect!.right + 0.5
                                 && r.top >= bandRect!.top - 0.5 && r.bottom <= bandRect!.bottom + 0.5,
                         };
@@ -229,5 +232,66 @@ test.describe("#97 continuation band", () => {
             mkdirSync(OUT, { recursive: true });
             writeFileSync(path.join(OUT, "mixed-render-route.pdf"), pdf);
         }
+    });
+
+    test("«Por líneas»: one field per line in order, measured, paginated and the same in the render route and PDF", async ({ page }) => {
+        const continuous = await load(page, base);
+        const lines = await load(page, { ...base, templateBandLayout: "lines" }, "lines");
+        expectCoherent(lines);
+        const p2 = lines[1].items;
+        expect(p2.map((i) => i.key)).toEqual(["order_code", "patient", "requesting_physician"]);
+        // Each pair starts its own line at the band's left edge, below the previous one.
+        p2.forEach((it, i) => {
+            expect(it.left).toBeLessThanOrEqual(0.5);
+            if (i > 0) expect(it.top).toBeGreaterThanOrEqual(p2[i - 1].bottom - 0.5);
+            expect(it.fontPx).toBeCloseTo(8 * PX_PER_PT, 1);
+        });
+        // The long physician list still wraps inside its own line, unclipped.
+        expect(p2.find((i) => i.key === "requesting_physician")!.lines).toBeGreaterThan(1);
+        // With long values every continuous pair already fills a line, so both bands are as tall.
+        expect(lines[1].bandBottom! - lines[1].bandTop!).toBeGreaterThanOrEqual(continuous[1].bandBottom! - continuous[1].bandTop! - 0.5);
+        // With short values the continuous band packs pairs on one line; «Por líneas» is taller, measured
+        // and reserved, so the body starts lower on every continuation page.
+        const short: CompositionScenario = { ...base, longValues: false, labels: {} };
+        const shortFlow = await load(page, short);
+        const shortLines = await load(page, { ...short, templateBandLayout: "lines" }, "lines-short");
+        expectCoherent(shortLines);
+        expect(shortFlow[1].items.map((i) => Math.round(i.top))).toEqual(Array(3).fill(Math.round(shortFlow[1].items[0].top)));
+        expect(shortLines[1].bandBottom! - shortLines[1].bandTop!).toBeGreaterThan(shortFlow[1].bandBottom! - shortFlow[1].bandTop! + 10);
+        shortLines.slice(1).forEach((p, i) => expect(p.bodyTop).toBeGreaterThan(shortFlow[i + 1].bodyTop));
+        expect(shortLines.length).toBeGreaterThanOrEqual(shortFlow.length);
+        // Page 1 is unchanged.
+        expect(lines[0].generalLabels).toEqual(continuous[0].generalLabels);
+        expect(lines[0].generalFontPx).toEqual(continuous[0].generalFontPx);
+
+        // A report resets the template's «Por líneas» to «Continuo»: identical to the default band.
+        const reset = await load(page, { ...base, templateBandLayout: "lines", reportLayout: { version: 1, band_layout: "continuous" } });
+        expect(reset.length).toBe(continuous.length);
+        reset.forEach((p, i) => {
+            expect(p.bandBottom).toBe(continuous[i].bandBottom);
+            expect(p.bodyTop).toBe(continuous[i].bodyTop);
+        });
+
+        // Independent of per-field typography: «Igual que la primera página» on the patient, lines layout.
+        const matched = await load(page, { ...base, reportLayout: { version: 1, band_layout: "lines", band_style: { patient: { match_first_page: true } } } });
+        expectCoherent(matched);
+        expect(matched[1].items.find((i) => i.key === "patient")!.fontPx).toBeCloseTo(10 * PX_PER_PT, 1);
+
+        // Official render route and its PDF: same page count, a stacked band on every page after the first.
+        const scenario = { ...base, templateBandLayout: "lines" as const };
+        await page.goto(`/?internal_render=1&composition=${encodeURIComponent(JSON.stringify(scenario))}`);
+        await page.waitForSelector('html[data-report-ready="true"], html[data-report-render-error]', { state: "attached" });
+        expect(await page.getAttribute("html", "data-report-render-error")).toBeNull();
+        const rendered = await page.evaluate(() => ({
+            pages: document.querySelectorAll('#report-render-host [data-page-region="body"]').length,
+            stacked: document.querySelectorAll('#report-render-host [data-page-band="repeated-fields"][data-band-layout="lines"]').length,
+        }));
+        expect(rendered.pages).toBe(lines.length);
+        expect(rendered.stacked).toBe(lines.length - 1);
+        const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(pdf), useSystemFonts: true }).promise;
+        expect(doc.numPages).toBe(lines.length);
+        await doc.cleanup();
     });
 });

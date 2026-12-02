@@ -21,6 +21,8 @@ import {
     BAND_STYLE_DEFAULTS,
     BAND_STYLE_SIZES_PT,
     FIRST_PAGE_DEFAULT_SIZE_PT,
+    effectiveBandLayoutFor,
+    resolveBandLayout,
     effectiveFirstPageStyleFor,
     resolveFirstPageStyle,
     summarizeFieldFormat,
@@ -337,5 +339,58 @@ describe("#97 refinement — page-1 size and «Igual que la primera página»", 
         expect(size("order_code")).toBe("16pt");
         expect(size("patient")).toBe("12pt");
         expect(size("requesting_physician")).toBe("10pt");
+    });
+});
+
+describe("#97 — continuation band layout («Continuo» / «Por líneas»)", () => {
+    const LONG = "Paciente Sintético Maximiliano Aurelio de la Concepción Villarreal-Santibáñez del Valle";
+    const envelope = (s: CompositionScenario) => buildCompositionReport({ extraBase: { expediente: "EXP-0097" }, ...s });
+
+    it("resolves report → frozen template → continuous, and round-trips in report_layout", () => {
+        expect(resolveBandLayout(undefined, undefined)).toEqual({ layout: "continuous", source: "default" });
+        expect(resolveBandLayout(undefined, "lines")).toEqual({ layout: "lines", source: "template" });
+        expect(resolveBandLayout("continuous", "lines")).toEqual({ layout: "continuous", source: "report" });
+        const parsed = parseReportLayout({ report_layout: { version: 1, band_layout: "lines" } });
+        expect(parsed.band_layout).toBe("lines");
+        expect(serializeReportLayout(parsed)).toEqual({ version: 1, band_layout: "lines" });
+        expect(parseReportLayout({ report_layout: { version: 1, band_layout: "grid" } }).band_layout).toBeUndefined();
+        expect(effectiveBandLayoutFor({ band_layout: "lines" }, parseReportLayout({}))).toBe("lines");
+        expect(effectiveBandLayoutFor({ band_layout: "nope" }, parseReportLayout({}))).toBe("continuous");
+    });
+
+    it("«Por líneas» stacks one pair per line in display order; continuous keeps the flowing DOM", () => {
+        const r = envelope({ repeat: ["order_code", "patient", "requesting_physician"] });
+        (r.report.base as Record<string, { value: unknown }>).patient.value = LONG;
+        const rows = resolveRepeatedFieldRows(r, snapshotOf(r));
+        const flowing = buildRepeatedFieldsBand(rows, { fontFamily: "Arial", fontSizePt: 8, color: "#000" });
+        const continuous = buildRepeatedFieldsBand(rows, { fontFamily: "Arial", fontSizePt: 8, color: "#000", layout: "continuous" });
+        expect(continuous.outerHTML).toBe(flowing.outerHTML);
+        expect(flowing.style.flexWrap).toBe("wrap");
+        expect(flowing.dataset.bandLayout).toBeUndefined();
+
+        const lines = buildRepeatedFieldsBand(rows, { fontFamily: "Arial", fontSizePt: 8, color: "#000", layout: "lines" });
+        expect(lines.dataset.bandLayout).toBe("lines");
+        expect(lines.style.flexDirection).toBe("column");
+        expect(Array.from(lines.querySelectorAll<HTMLElement>("[data-repeated-field]")).map((i) => i.dataset.repeatedField))
+            .toEqual(["order_code", "patient", "requesting_physician"]);
+        const patient = lines.querySelector<HTMLElement>('[data-repeated-field="patient"]')!;
+        expect(patient.textContent).toBe(`Paciente: ${LONG}`);
+        expect(patient.style.overflowWrap).toBe("anywhere");
+        // Item DOM (label + value together) is the same as in the continuous band.
+        expect(patient.outerHTML).toBe(flowing.querySelector<HTMLElement>('[data-repeated-field="patient"]')!.outerHTML);
+    });
+
+    it("layout is independent of per-field typography and keeps empty fields omitted", () => {
+        const r = envelope({
+            repeat: ["patient", "expediente", "requesting_physician"],
+            templateBandStyle: { patient: { match_first_page: true } },
+            reportLayout: { version: 1, band_layout: "lines" },
+        });
+        (r.report.base as Record<string, { value: unknown }>).expediente.value = " ";
+        const rows = resolveRepeatedFieldRows(r, snapshotOf(r));
+        expect(rows.map((x) => x.key)).toEqual(["patient", "requesting_physician"]);
+        expect(rows[0].style?.size_pt).toBe(10);
+        const band = buildRepeatedFieldsBand(rows, { fontFamily: "Arial", fontSizePt: 8, color: "#000", layout: "lines" });
+        expect(band.querySelector<HTMLElement>('[data-repeated-field="patient"]')!.style.fontSize).toBe("10pt");
     });
 });

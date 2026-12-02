@@ -31,6 +31,8 @@ import {
     summarizeFieldFormat,
     type AddedBaseFieldType,
     type AddedSectionType,
+    BAND_LAYOUT_LABELS,
+    type BandLayout,
     type BandStyle,
     type FirstPageStyle,
 } from "./report_layout";
@@ -123,6 +125,11 @@ export interface ReportStructurePanelProps {
     onSetRepeat: (key: string, choice: boolean | undefined) => void;
     /** Opens the field's "Formato" dialog (page 1 + pages 2+). */
     onEditFormat: (key: string) => void;
+    /** The frozen template's band layout (resolved: its value or "continuous"). */
+    templateBandLayout: BandLayout;
+    /** This report's band layout; undefined = the template's. */
+    bandLayoutOverride?: BandLayout;
+    onSetBandLayout: (layout: BandLayout | undefined) => void;
     onAddPredefined: (key: string) => void;
     onAddCustomBase: (label: string, type: AddedBaseFieldType) => void;
     onAddSection: (label: string, type: AddedSectionType) => void;
@@ -136,6 +143,7 @@ export default function ReportStructurePanel(props: ReportStructurePanelProps) {
     const {
         readOnly, customizationCount, baseRows, sectionRows, addablePredefined, canAddBase, canAddSection,
         onReorderBase, onReorderSections, onSetRepeat, onEditFormat,
+        templateBandLayout, bandLayoutOverride, onSetBandLayout,
         onAddPredefined, onAddCustomBase, onAddSection, onRemoveBase, onRemoveSection,
     } = props;
 
@@ -273,6 +281,36 @@ export default function ReportStructurePanel(props: ReportStructurePanelProps) {
                     );
                 }}
             />
+
+            {/* One layout for the whole continuation band of this report (#97). */}
+            <div
+                data-testid="structure-band-layout-row"
+                style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "10px 0 0", padding: "10px 14px", border: "2px solid #e5e7eb", borderRadius: tokens.radius, background: "#fafbfc" }}
+            >
+                <span style={{ minWidth: 0, flex: "1 1 200px" }}>
+                    <span style={{ display: "block", fontWeight: 600, color: tokens.textPrimary }}>Banda de páginas siguientes</span>
+                    <span style={{ display: "block", fontSize: 12, color: tokens.textSecondary, lineHeight: 1.4 }}>
+                        Campos repetidos seguidos (Continuo) o uno por línea (Por líneas).
+                    </span>
+                </span>
+                <PillSelect<"inherit" | BandLayout>
+                    value={bandLayoutOverride ?? "inherit"}
+                    disabled={readOnly}
+                    minWidth={150}
+                    ariaLabel="Disposición de la banda de páginas siguientes"
+                    data-testid="structure-band-layout"
+                    onChange={(v) => onSetBandLayout(v === "inherit" ? undefined : v)}
+                    options={[
+                        {
+                            value: "inherit",
+                            label: `Según plantilla: ${BAND_LAYOUT_LABELS[templateBandLayout]}`,
+                            selectedLabel: `Plantilla: ${BAND_LAYOUT_LABELS[templateBandLayout]}`,
+                        },
+                        { value: "continuous", label: BAND_LAYOUT_LABELS.continuous },
+                        { value: "lines", label: BAND_LAYOUT_LABELS.lines },
+                    ]}
+                />
+            </div>
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "16px 0 8px" }}>
                 <h4 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: tokens.textPrimary }}>Secciones</h4>

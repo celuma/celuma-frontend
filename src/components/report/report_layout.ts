@@ -17,7 +17,10 @@
  *   - `band_style`: per-field formatting of that field in the continuation band, one entry per
  *     property; absent property = inherit. `match_first_page: true` (opt-in) makes the band follow
  *     the field's effective page-1 typography instead, as it changes;
- *   - `first_page_style`: the page-1 font size of any visible base field (repeated or not).
+ *   - `first_page_style`: the page-1 font size of any visible base field (repeated or not);
+ *   - `band_layout`: how the continuation band lays out its rows — `"continuous"` (pairs flowing
+ *     and wrapping, the accepted default) or `"lines"` (one field per line, like page 1). Absent =
+ *     the frozen template's `template_json.band_layout`, then `"continuous"`.
  *   The definitions (label, type, content/value) of added items are the body's own `base[key]` /
  *   `sections[key]` entries, exactly like every other field of the body.
  *
@@ -232,10 +235,46 @@ export interface ReportLayout {
     repeat: Record<string, boolean>;
     band_style: Record<string, BandStyle>;
     first_page_style: Record<string, FirstPageStyle>;
+    /** This report's band layout; undefined = the frozen template's choice. */
+    band_layout?: BandLayout;
 }
 
 export function emptyReportLayout(): ReportLayout {
     return { added_base: [], added_sections: [], repeat: {}, band_style: {}, first_page_style: {} };
+}
+
+// ---------------------------------------------------------------------------
+// Continuation-band layout (one choice for the whole band)
+// ---------------------------------------------------------------------------
+
+/** `continuous`: pairs flow left to right and wrap (default); `lines`: one field per line, like page 1. */
+export type BandLayout = "continuous" | "lines";
+export const BAND_LAYOUTS: readonly BandLayout[] = ["continuous", "lines"];
+export const BAND_LAYOUT_DEFAULT: BandLayout = "continuous";
+export const BAND_LAYOUT_LABELS: Record<BandLayout, string> = { continuous: "Continuo", lines: "Por líneas" };
+
+export function parseBandLayout(raw: unknown): BandLayout | undefined {
+    return typeof raw === "string" && (BAND_LAYOUTS as readonly string[]).includes(raw) ? (raw as BandLayout) : undefined;
+}
+
+/** The template's default band layout (`template_json.band_layout`), if it sets one. */
+export function templateBandLayout(template: unknown): BandLayout | undefined {
+    return isRecord(template) ? parseBandLayout(template.band_layout) : undefined;
+}
+
+/** Report override → captured template default → `continuous`. */
+export function resolveBandLayout(
+    reportOverride: BandLayout | undefined,
+    templateDefault: BandLayout | undefined,
+): { layout: BandLayout; source: "report" | "template" | "default" } {
+    if (reportOverride) return { layout: reportOverride, source: "report" };
+    if (templateDefault) return { layout: templateDefault, source: "template" };
+    return { layout: BAND_LAYOUT_DEFAULT, source: "default" };
+}
+
+/** The band layout this report renders with. */
+export function effectiveBandLayoutFor(snapshotTemplate: unknown, layout: ReportLayout): BandLayout {
+    return resolveBandLayout(layout.band_layout, templateBandLayout(snapshotTemplate)).layout;
 }
 
 function uniqueStrings(raw: unknown, keyPattern?: (k: string) => boolean): string[] {
@@ -273,7 +312,9 @@ export function parseReportLayout(body: unknown): ReportLayout {
             if (!isEmptyFirstPageStyle(parsed)) first_page_style[k] = parsed;
         }
     }
+    const band_layout = parseBandLayout(raw.band_layout);
     return {
+        ...(band_layout ? { band_layout } : {}),
         added_base: uniqueStrings(raw.added_base, (k) => PREDEFINED_BASE_KEYS.has(k) || ADDED_BASE_KEY_PATTERN.test(k))
             .slice(0, MAX_ADDED_BASE_FIELDS),
         added_sections: uniqueStrings(raw.added_sections, (k) => ADDED_SECTION_KEY_PATTERN.test(k))
@@ -289,7 +330,8 @@ export function isEmptyReportLayout(layout: ReportLayout): boolean {
         && layout.added_sections.length === 0
         && Object.keys(layout.repeat).length === 0
         && Object.keys(layout.band_style).length === 0
-        && Object.keys(layout.first_page_style ?? {}).length === 0;
+        && Object.keys(layout.first_page_style ?? {}).length === 0
+        && layout.band_layout === undefined;
 }
 
 /**
@@ -320,6 +362,7 @@ export function serializeReportLayout(layout: ReportLayout): Record<string, unkn
         if (!isEmptyFirstPageStyle(v)) firstPage[k] = { size_pt: v.size_pt };
     }
     if (Object.keys(firstPage).length) out.first_page_style = firstPage;
+    if (layout.band_layout) out.band_layout = layout.band_layout;
     return out;
 }
 

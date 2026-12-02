@@ -31,6 +31,9 @@ import {
     summarizeFieldFormat,
     templateBandStyle,
     templateFirstPageStyle,
+    BAND_LAYOUT_LABELS,
+    parseBandLayout,
+    type BandLayout,
     type BandStyle,
     type FirstPageStyle,
 } from "../components/report/report_layout";
@@ -426,6 +429,9 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
 
     // ---- Signature metadata flags (T7) ----
     const [showSignatureSection, setShowSignatureSection] = useState(false);
+
+    // ---- Céluma 1.5 (#97): continuation-band layout for new reports (only "lines" is stored) ----
+    const [bandLayout, setBandLayout] = useState<BandLayout | undefined>(undefined);
     const [requireDigitalSignature, setRequireDigitalSignature] = useState(false);
 
     // ---- Modals ----
@@ -471,6 +477,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
             show_signature_section: showSignatureSection,
             require_digital_signature: showSignatureSection && requireDigitalSignature,
         },
+        ...(bandLayout === "lines" ? { band_layout: bandLayout } : {}),
     });
 
     const arraysFromTemplateJSON = (json: ReportTemplateJSON | TemplateOrderInput) => {
@@ -485,6 +492,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
         const sig = resolveSignatureMetadata(json as { signatureMetadata?: ReportTemplateJSON["signatureMetadata"] });
         setShowSignatureSection(sig.show_signature_section);
         setRequireDigitalSignature(sig.require_digital_signature);
+        setBandLayout(parseBandLayout((json as { band_layout?: unknown }).band_layout));
     };
 
     // Load list
@@ -595,6 +603,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                 // Required so Switch UI reflects persisted flags (arraysFromTemplateJSON
                 // derives toggle state exclusively from signatureMetadata).
                 signatureMetadata: storedLoose.signatureMetadata,
+                band_layout: storedLoose.band_layout,
             });
         } catch {
             message.error("Error al cargar la plantilla");
@@ -1021,6 +1030,28 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                             }
                         />
 
+                        {/* Céluma 1.5 (#97): one layout for the whole continuation band of new reports. */}
+                        <Panel style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: 12 }} data-testid="template-band-layout-panel">
+                            <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                                <div style={{ fontSize: 14, fontWeight: 700, color: tokens.textPrimary }}>Banda de páginas siguientes</div>
+                                <div style={{ fontSize: 12, color: tokens.textSecondary, marginTop: 2, lineHeight: 1.4 }}>
+                                    Cómo se acomodan los campos que se repiten de la página 2 en adelante: seguidos
+                                    (<b>Continuo</b>) o uno por línea, como en la primera página (<b>Por líneas</b>).
+                                </div>
+                            </div>
+                            <PillSelect<BandLayout>
+                                value={bandLayout ?? "continuous"}
+                                minWidth={150}
+                                ariaLabel="Disposición de la banda de páginas siguientes"
+                                data-testid="template-band-layout"
+                                onChange={(v) => setBandLayout(v === "lines" ? "lines" : undefined)}
+                                options={[
+                                    { value: "continuous", label: `${BAND_LAYOUT_LABELS.continuous} (predeterminado)`, selectedLabel: BAND_LAYOUT_LABELS.continuous },
+                                    { value: "lines", label: BAND_LAYOUT_LABELS.lines },
+                                ]}
+                            />
+                        </Panel>
+
                         <Divider />
 
                         {/* ---- Sections ---- */}
@@ -1146,7 +1177,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
     const liveTemplate = useMemo(
         () => templateJSONFromArrays(),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [baseItems, sectionItems, showSignatureSection, requireDigitalSignature],
+        [baseItems, sectionItems, showSignatureSection, requireDigitalSignature, bandLayout],
     );
     const showPreview = panelVisible && previewOpen;
     const previewPanel = showPreview ? (

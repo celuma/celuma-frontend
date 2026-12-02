@@ -137,6 +137,8 @@ import {
     serializeReportLayout,
     templateBandStyle,
     templateFirstPageStyle,
+    templateBandLayout,
+    resolveBandLayout,
     type AddedBaseFieldType,
     type AddedSectionType,
     type ReportLayout,
@@ -858,7 +860,8 @@ const ReportEditor: React.FC = () => {
         return (baseMoved ? 1 : 0) + (sectionsMoved ? 1 : 0)
             + reportLayout.added_base.length + reportLayout.added_sections.length
             + Object.keys(reportLayout.repeat).length + Object.keys(reportLayout.band_style).length
-            + Object.keys(reportLayout.first_page_style).length;
+            + Object.keys(reportLayout.first_page_style).length
+            + (reportLayout.band_layout ? 1 : 0);
     }, [template, frozenBase, templateDefaultsSource, reportLayout]);
 
     const addablePredefined = useMemo(
@@ -3421,6 +3424,13 @@ const ReportEditor: React.FC = () => {
                                             onReorderSections={handleReorderSections}
                                             onSetRepeat={handleSetRepeat}
                                             onEditFormat={setBandStyleModalKey}
+                                            templateBandLayout={resolveBandLayout(undefined, templateBandLayout(templateDefaultsSource)).layout}
+                                            bandLayoutOverride={reportLayout.band_layout}
+                                            onSetBandLayout={(choice) => updateLayout((prev) => {
+                                                const { band_layout: _prev, ...rest } = prev;
+                                                void _prev;
+                                                return choice ? { ...rest, band_layout: choice } : rest;
+                                            })}
                                             onAddPredefined={handleAddPredefined}
                                             onAddCustomBase={handleAddCustomBase}
                                             onAddSection={handleAddSection}
