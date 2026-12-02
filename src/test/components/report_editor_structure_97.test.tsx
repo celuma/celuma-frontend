@@ -123,6 +123,25 @@ async function open(reportBody: unknown = body(), status: ReportStatus = "DRAFT"
 }
 
 const panel = () => screen.getByTestId("report-structure-panel");
+
+/**
+ * The one button inside `container` whose accessible name — its `aria-label`, which every row action
+ * of the panel sets — is exactly `name`. A direct attribute lookup: `getByRole(..., { name })` computes
+ * the accessible name of every element in the mounted editor, ~100–200 ms per query in jsdom, and the
+ * long flows here made those queries most of their run time (#144 CI timeouts).
+ */
+function namedButton(container: HTMLElement, name: string): HTMLButtonElement {
+    const matches = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-label]"))
+        .filter((b) => b.getAttribute("aria-label") === name);
+    if (matches.length !== 1) throw new Error(`expected one button named "${name}", found ${matches.length}`);
+    return matches[0];
+}
+
+/** The one button inside `container` whose visible text is `text` (buttons without an aria-label). */
+const textButton = (container: HTMLElement, text: string) => within(container).getByText(text).closest("button")!;
+
+const PATIENT_FORMAT = "Formato de Paciente: primera página 12 pt; páginas siguientes 11 pt · negrita";
+const ORDER_CODE_FORMAT = "Formato de Código de orden: páginas siguientes igual que la primera página";
 const expand = () => fireEvent.click(screen.getByTestId("report-structure-toggle"));
 
 async function pick(select: HTMLElement, optionText: string) {
@@ -182,36 +201,57 @@ describe("#97 — structure panel", () => {
         expect((sent.rendering_snapshot as { template: unknown }).template).toEqual(FROZEN);
     });
 
-    it("adds fields and a section, sets repetition and formatting, and saves them for this report only", async () => {
-        const { unmount } = await open();
+    it("adds fields and a section and saves them for this report only", async () => {
+        await open();
         expand();
 
         // A hidden predefined field of the template.
-        fireEvent.click(within(panel()).getByRole("button", { name: /Agregar campo/ }));
+        fireEvent.click(textButton(panel(), "Agregar campo"));
         await pick(screen.getByTestId("structure-add-field-choice"), "Expediente (del sistema)");
         fireEvent.click(screen.getByTestId("structure-add-field-confirm"));
         await waitFor(() => expect(within(panel()).getByTestId("structure-base-expediente")).toBeTruthy());
 
         // A custom field.
-        fireEvent.click(within(panel()).getByRole("button", { name: /Agregar campo/ }));
+        fireEvent.click(textButton(panel(), "Agregar campo"));
         await pick(screen.getByTestId("structure-add-field-choice"), "Campo personalizado");
         fireEvent.change(screen.getByTestId("structure-add-field-label").querySelector("input") ?? screen.getByTestId("structure-add-field-label"), { target: { value: "Lote sintético" } });
         fireEvent.click(screen.getByTestId("structure-add-field-confirm"));
         await waitFor(() => expect(within(panel()).getByText("Lote sintético")).toBeTruthy());
 
         // A section.
-        fireEvent.click(within(panel()).getByRole("button", { name: /Agregar sección/ }));
+        fireEvent.click(textButton(panel(), "Agregar sección"));
         fireEvent.change(screen.getByTestId("structure-add-section-label").querySelector("input") ?? screen.getByTestId("structure-add-section-label"), { target: { value: "Comentario adicional" } });
         fireEvent.click(screen.getByTestId("structure-add-section-confirm"));
         await waitFor(() => expect(within(panel()).getByText("Comentario adicional")).toBeTruthy());
+        expect(screen.getByTestId("report-structure-summary").textContent).toContain("3 ajustes propios");
 
-        // Repetition: on for order_code (template: no), off for patient (template: yes).
+        const sent = await save();
+        const layout = sent.report_layout as Record<string, unknown>;
+        const customKey = (layout.added_base as string[]).find((k) => k.startsWith("rpt_base_"))!;
+        const sectionKey = (layout.added_sections as string[])[0];
+        expect(layout).toEqual({ version: 1, added_base: ["expediente", customKey], added_sections: [sectionKey] });
+        expect(customKey).toMatch(/^rpt_base_[a-z0-9]{8,32}$/);
+        expect(sectionKey).toMatch(/^rpt_section_[a-z0-9]{8,32}$/);
+        expect((sent.base as Record<string, Record<string, unknown>>)[customKey]).toMatchObject({ label: "Lote sintético", type: "text", is_custom: true });
+        expect((sent.base as Record<string, Record<string, unknown>>).expediente).toMatchObject({ is_visible: true, value: "EXP-97" });
+        expect((sent.sections as Record<string, Record<string, unknown>>)[sectionKey]).toMatchObject({ label: "Comentario adicional", type: "richtext", is_custom: true });
+        expect(sent.base_order).toEqual(["order_code", "patient", "expediente", customKey]);
+        expect(sent.section_order).toEqual(["section_macroscopic", "section_microscopic", sectionKey]);
+        // The frozen template is never the editor's copy.
+        expect((sent.rendering_snapshot as { template: unknown }).template).toEqual(FROZEN);
+    });
+
+    it("sets repetition and page-by-page formatting and saves them for this report only", async () => {
+        await open();
+        expand();
+
+        // Repetition: on for order_code (template: no), off then back to the template for patient (template: yes).
         await pick(within(panel()).getByTestId("structure-repeat-order_code"), "Página 1 y siguientes");
         await pick(within(panel()).getByTestId("structure-repeat-patient"), "Solo página 1");
         await pick(within(panel()).getByTestId("structure-repeat-patient"), "Según plantilla: página 1 y siguientes");
 
         // Formatting of the patient: page 1 and the band; the inherited values name the template.
-        fireEvent.click(within(panel()).getByRole("button", { name: "Formato de Paciente" }));
+        fireEvent.click(namedButton(panel(), "Formato de Paciente"));
         const firstSize = await screen.findByTestId("first-page-size_pt");
         expect(firstSize.textContent).toContain("Heredado: 10 pt (predeterminado)");
         await pick(firstSize, "12 pt");
@@ -222,50 +262,64 @@ describe("#97 — structure panel", () => {
         await pick(sizeSelect, "11 pt");
         await pick(screen.getByTestId("band-style-bold"), "Sí");
         fireEvent.click(screen.getByTestId("band-style-apply"));
-        const patientFormat = "Formato de Paciente: primera página 12 pt; páginas siguientes 11 pt · negrita";
-        await waitFor(() => expect(within(panel()).getByRole("button", { name: patientFormat })).toBeTruthy());
+        await waitFor(() => expect(namedButton(panel(), PATIENT_FORMAT)).toBeTruthy());
 
         // Order code follows its page-1 typography in the band (opt-in), and the dialog says so.
-        fireEvent.click(within(panel()).getByRole("button", { name: "Formato de Código de orden" }));
+        fireEvent.click(namedButton(panel(), "Formato de Código de orden"));
         await pick(await screen.findByTestId("band-style-mode"), "Igual que la primera página");
         expect(screen.queryByTestId("band-style-size_pt")).toBeNull();
         expect(screen.getByTestId("band-style-follows").textContent).toContain("10 pt");
         expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 10pt");
         fireEvent.click(screen.getByTestId("band-style-apply"));
+        await waitFor(() => expect(namedButton(panel(), ORDER_CODE_FORMAT)).toBeTruthy());
 
         const sent = await save();
-        const layout = sent.report_layout as Record<string, unknown>;
-        const customKey = (layout.added_base as string[]).find((k) => k.startsWith("rpt_base_"))!;
-        const sectionKey = (layout.added_sections as string[])[0];
-        expect(layout).toEqual({
+        expect(sent.report_layout).toEqual({
             version: 1,
-            added_base: ["expediente", customKey],
-            added_sections: [sectionKey],
             repeat: { order_code: true },
             band_style: { patient: { size_pt: 11, bold: true }, order_code: { match_first_page: true } },
             first_page_style: { patient: { size_pt: 12 } },
         });
-        expect(sectionKey).toMatch(/^rpt_section_[a-z0-9]{8,32}$/);
-        expect((sent.base as Record<string, Record<string, unknown>>)[customKey]).toMatchObject({ label: "Lote sintético", type: "text", is_custom: true });
-        expect((sent.base as Record<string, Record<string, unknown>>).expediente).toMatchObject({ is_visible: true, value: "EXP-97" });
-        expect((sent.sections as Record<string, Record<string, unknown>>)[sectionKey]).toMatchObject({ label: "Comentario adicional", type: "richtext", is_custom: true });
-        expect(sent.base_order).toEqual(["order_code", "patient", "expediente", customKey]);
-        expect(sent.section_order).toEqual(["section_macroscopic", "section_microscopic", sectionKey]);
-        // The frozen template is never the editor's copy.
         expect((sent.rendering_snapshot as { template: unknown }).template).toEqual(FROZEN);
-        unmount();
+    });
 
-        // Reopen what was saved: the summary counts the choices and the rows show them.
-        vi.restoreAllMocks();
-        await open(sent);
+    it("reopening a saved customization shows every choice", async () => {
+        // Exactly the shape the two saves above produce, combined (stable synthetic keys).
+        const customKey = "rpt_base_0a1b2c3d4e5f";
+        const sectionKey = "rpt_section_0a1b2c3d4e5f";
+        const saved = body({
+            base: {
+                order_code: { ...FROZEN.base.order_code, value: "ORD-97" },
+                patient: { ...FROZEN.base.patient, value: "Paciente Sintético" },
+                expediente: { ...FROZEN.base.expediente, is_visible: true, value: "EXP-97" },
+                [customKey]: { is_visible: true, label: "Lote sintético", value: "", type: "text", is_custom: true },
+            },
+            sections: {
+                section_macroscopic: { ...FROZEN.sections.section_macroscopic, content: "<p>Macro sintética.</p>" },
+                section_microscopic: { ...FROZEN.sections.section_microscopic, content: "<p>Micro sintética.</p>" },
+                [sectionKey]: { is_visible: true, label: "Comentario adicional", type: "richtext", content: "", is_custom: true },
+            },
+            base_order: ["order_code", "patient", "expediente", customKey],
+            section_order: ["section_macroscopic", "section_microscopic", sectionKey],
+            report_layout: {
+                version: 1,
+                added_base: ["expediente", customKey],
+                added_sections: [sectionKey],
+                repeat: { order_code: true },
+                band_style: { patient: { size_pt: 11, bold: true }, order_code: { match_first_page: true } },
+                first_page_style: { patient: { size_pt: 12 } },
+            },
+        });
+        await open(saved);
+        // The summary counts the choices and the rows show them.
         expect(screen.getByTestId("report-structure-summary").textContent).toContain("7 ajustes propios");
         expand();
         expect(within(panel()).getAllByText("Agregado en este reporte").length).toBe(2);
         expect(within(panel()).getByText("Agregada en este reporte")).toBeTruthy();
         expect(within(panel()).getByTestId("structure-repeat-order_code").textContent).toContain("Página 1 y siguientes");
         expect(within(panel()).getByTestId("structure-repeat-patient").textContent).toContain("Plantilla: pág. 1 y siguientes");
-        expect(within(panel()).getByRole("button", { name: patientFormat })).toBeTruthy();
-        expect(within(panel()).getByRole("button", { name: "Formato de Código de orden: páginas siguientes igual que la primera página" })).toBeTruthy();
+        expect(namedButton(panel(), PATIENT_FORMAT)).toBeTruthy();
+        expect(namedButton(panel(), ORDER_CODE_FORMAT)).toBeTruthy();
         // The custom field is editable like any other base field.
         expect(screen.getAllByText("Lote sintético").length).toBeGreaterThan(1);
     });
@@ -283,14 +337,14 @@ describe("#97 — structure panel", () => {
         (reportBody.base as Record<string, Record<string, unknown>>).expediente.is_visible = true;
         await open(reportBody);
         expand();
-        fireEvent.click(within(panel()).getByRole("button", { name: /^Formato de Paciente/ }));
+        fireEvent.click(namedButton(panel(), "Formato de Paciente: primera página 14 pt; páginas siguientes subrayado"));
         expect((await screen.findByTestId("first-page-size_pt")).textContent).toContain("14 pt");
         fireEvent.click(screen.getByTestId("band-style-reset"));
         expect(screen.getByTestId("first-page-size_pt").textContent).toContain("Heredado: 10 pt");
         fireEvent.click(screen.getByTestId("band-style-apply"));
-        await waitFor(() => expect(within(panel()).getByRole("button", { name: "Formato de Paciente" })).toBeTruthy());
+        await waitFor(() => expect(namedButton(panel(), "Formato de Paciente")).toBeTruthy());
         await pick(within(panel()).getByTestId("structure-repeat-order_code"), "Según plantilla: solo página 1");
-        fireEvent.click(within(panel()).getByRole("button", { name: "Quitar el campo Expediente de este reporte" }));
+        fireEvent.click(namedButton(panel(), "Quitar el campo Expediente de este reporte"));
         await waitFor(() => expect(within(panel()).queryByTestId("structure-base-expediente")).toBeNull());
         expect(screen.getByTestId("report-structure-summary").textContent).toContain("sigue el orden");
 

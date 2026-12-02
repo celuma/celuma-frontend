@@ -6,7 +6,7 @@
  * nothing is chosen. Fields also reorder with keyboard buttons. Synthetic data only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import ReportTemplates from "../../pages/report_templates";
 import * as reportService from "../../services/report_service";
@@ -67,7 +67,21 @@ async function saveTemplate() {
     return update.mock.calls[0][1].template_json as unknown as { base: Record<string, Record<string, unknown>>; base_order: string[] };
 }
 
-const formatButton = (label: string) => screen.getByRole("button", { name: new RegExp(`^Formato de ${label}(:|$)`) });
+/**
+ * The one button whose accessible name — its `aria-label`, which the row actions, the format button
+ * ("Formato de {campo}" plus ": {resumen}" when something is stored) and the preview's page toggles
+ * set — matches `name`. A direct attribute lookup: `getByRole(..., { name })` computes the accessible
+ * name of every element on the page per query, 20–100 ms with the editor mounted and 350–480 ms once
+ * the live preview has rendered a report, which made these flows the slowest of the suite (#144 CI
+ * timeouts).
+ */
+function namedButton(name: string | RegExp): HTMLButtonElement {
+    const matches = Array.from(document.querySelectorAll<HTMLButtonElement>("button[aria-label]"))
+        .filter((b) => (typeof name === "string" ? b.getAttribute("aria-label") === name : name.test(b.getAttribute("aria-label") ?? "")));
+    if (matches.length !== 1) throw new Error(`expected one button named ${String(name)}, found ${matches.length}`);
+    return matches[0];
+}
+const formatButton = (label: string) => namedButton(new RegExp(`^Formato de ${label}(:|$)`));
 
 beforeEach(() => {
     localStorage.setItem("tenant_id", "t1");
@@ -79,14 +93,18 @@ afterEach(() => {
 });
 
 describe("template configuration — continuation-band formatting (#97)", () => {
-    it("is available for every visible field; pages 2+ only while the field repeats", async () => {
+    it("is available for every visible field, never for a hidden one", async () => {
         mockTemplate();
         await openTemplate();
-        expect((formatButton("Paciente") as HTMLButtonElement).disabled).toBe(false);
-        expect((formatButton("Código de orden") as HTMLButtonElement).disabled).toBe(false);
-        expect((formatButton("Lote") as HTMLButtonElement).disabled).toBe(false);
-        expect((formatButton("Expediente") as HTMLButtonElement).disabled).toBe(true);
+        expect(formatButton("Paciente").disabled).toBe(false);
+        expect(formatButton("Código de orden").disabled).toBe(false);
+        expect(formatButton("Lote").disabled).toBe(false);
+        expect(formatButton("Expediente").disabled).toBe(true);
+    });
 
+    it("offers pages 2+ only while the field repeats; a custom field prints on page 1 only", async () => {
+        mockTemplate();
+        await openTemplate();
         fireEvent.click(formatButton("Código de orden"));
         expect(await screen.findByTestId("first-page-size_pt")).toBeTruthy();
         expect(screen.getByTestId("band-style-not-repeated")).toBeTruthy();
@@ -135,7 +153,7 @@ describe("template configuration — continuation-band formatting (#97)", () => 
             },
         });
         await openTemplate();
-        expect(screen.getByRole("button", { name: "Formato de Paciente: primera página 12 pt; páginas siguientes 10 pt · negrita" })).toBeTruthy();
+        expect(formatButton("Paciente").getAttribute("aria-label")).toBe("Formato de Paciente: primera página 12 pt; páginas siguientes 10 pt · negrita");
         fireEvent.click(formatButton("Paciente"));
         const size = await screen.findByTestId("band-style-size_pt");
         expect(size.textContent).toContain("10 pt");
@@ -189,7 +207,7 @@ describe("template configuration — continuation-band formatting (#97)", () => 
     it("fields reorder with keyboard buttons", async () => {
         mockTemplate();
         await openTemplate();
-        fireEvent.click(screen.getByRole("button", { name: "Bajar Código de orden" }));
+        fireEvent.click(namedButton("Bajar Código de orden"));
         await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Bajar Código de orden"));
         const saved = await saveTemplate();
         expect(saved.base_order.slice(0, 3)).toEqual(["patient", "order_code", "requesting_physician"]);
@@ -203,27 +221,28 @@ describe("template configuration — continuation-band formatting (#97)", () => 
         const preview = await screen.findByTestId("template-live-preview");
         expect(preview.textContent).toContain("Datos ficticios");
         await waitFor(() => expect(screen.getByTestId("template-preview-source").textContent).toContain("Membrete neutro"));
-        fireEvent.click(screen.getByRole("button", { name: "Ver las páginas siguientes" }));
+        fireEvent.click(namedButton("Ver las páginas siguientes"));
         expect(screen.getByTestId("template-preview-viewport").dataset.previewView).toBe("continuation");
-        expect(screen.getByRole("button", { name: "Ver las páginas siguientes" }).getAttribute("aria-pressed")).toBe("true");
+        expect(namedButton("Ver las páginas siguientes").getAttribute("aria-pressed")).toBe("true");
     });
 
-    it("the band layout is a template default: «Por líneas» is stored, «Continuo» removes the key", async () => {
+    it("the band layout is a template default: «Por líneas» is stored", async () => {
         mockTemplate();
         await openTemplate();
         const select = screen.getByTestId("template-band-layout");
         expect(select.textContent).toContain("Continuo");
         await pick(select, "Por líneas");
-        let saved = await saveTemplate() as unknown as Record<string, unknown>;
+        const saved = await saveTemplate() as unknown as Record<string, unknown>;
         expect(saved.band_layout).toBe("lines");
-        vi.restoreAllMocks();
-        cleanup();
+    });
 
+    it("the band layout reopens as stored, and «Continuo» removes the key", async () => {
         mockTemplate({ ...TEMPLATE_JSON, band_layout: "lines" });
         await openTemplate();
         expect(screen.getByTestId("template-band-layout").textContent).toContain("Por líneas");
         await pick(screen.getByTestId("template-band-layout"), "Continuo (predeterminado)");
-        saved = await saveTemplate() as unknown as Record<string, unknown>;
+        const saved = await saveTemplate() as unknown as Record<string, unknown>;
         expect("band_layout" in saved).toBe(false);
     });
+
 });
