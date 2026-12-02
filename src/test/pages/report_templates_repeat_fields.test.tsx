@@ -45,7 +45,20 @@ async function openTemplate() {
     await waitFor(() => expect(document.body.textContent).toContain("Paciente"));
 }
 
-const box = (key: string) => document.querySelector<HTMLInputElement>(`[data-testid="repeat-${key}"] input, input[data-testid="repeat-${key}"]`);
+// #97 refinement: repetition is a labeled two-state choice ("Solo página 1" /
+// "Página 1 y siguientes") instead of a bare checkbox.
+const repeatSelect = (key: string) => document.querySelector<HTMLElement>(`[data-testid="repeat-${key}"]`);
+const shown = (key: string) => repeatSelect(key)?.querySelector(".ant-select-selection-item")?.textContent ?? "";
+
+async function pick(select: HTMLElement, optionText: string) {
+    fireEvent.mouseDown(select.querySelector(".ant-select-selector")!);
+    await waitFor(() => expect(document.querySelector(".ant-select-item-option")).toBeTruthy());
+    const option = Array.from(document.querySelectorAll<HTMLElement>(".ant-select-item-option"))
+        .reverse()
+        .find((o) => (o.textContent ?? "").trim() === optionText);
+    if (!option) throw new Error(`option not found: ${optionText}`);
+    fireEvent.click(option);
+}
 
 beforeEach(() => {
     localStorage.setItem("tenant_id", "t1");
@@ -60,21 +73,22 @@ describe("template configuration — repeat on every page", () => {
     it("offers the option per predefined field, off by default", async () => {
         mockTemplate();
         await openTemplate();
-        expect(screen.getByLabelText("Repetir Paciente en cada página")).toBeTruthy();
-        expect((screen.getByLabelText("Repetir Paciente en cada página") as HTMLInputElement).checked).toBe(false);
+        expect(screen.getAllByLabelText("Repetición de Paciente").length).toBeGreaterThan(0);
+        expect(shown("patient")).toBe("Solo página 1");
     });
 
     it("a hidden field cannot be set to repeat", async () => {
         mockTemplate();
         await openTemplate();
-        expect((screen.getByLabelText("Repetir Médico solicitante en cada página") as HTMLInputElement).disabled).toBe(true);
+        expect(repeatSelect("requesting_physician")?.classList.contains("ant-select-disabled")).toBe(true);
+        expect(repeatSelect("patient")?.classList.contains("ant-select-disabled")).toBe(false);
     });
 
     it("saves the flag only on the fields that were ticked, leaving the rest of the JSON as it was", async () => {
         mockTemplate();
         const update = vi.spyOn(reportService, "updateReportTemplate").mockResolvedValue({} as never);
         await openTemplate();
-        fireEvent.click(screen.getByLabelText("Repetir Paciente en cada página"));
+        await pick(repeatSelect("patient")!, "Página 1 y siguientes");
         fireEvent.click(screen.getByText("Guardar Cambios"));
         await waitFor(() => expect(update).toHaveBeenCalled());
         const saved = update.mock.calls[0][1].template_json as unknown as { base: Record<string, Record<string, unknown>> };
@@ -91,9 +105,8 @@ describe("template configuration — repeat on every page", () => {
         });
         const update = vi.spyOn(reportService, "updateReportTemplate").mockResolvedValue({} as never);
         await openTemplate();
-        const checkbox = screen.getByLabelText("Repetir Paciente en cada página") as HTMLInputElement;
-        expect(checkbox.checked).toBe(true);
-        fireEvent.click(checkbox);
+        expect(shown("patient")).toBe("Página 1 y siguientes");
+        await pick(repeatSelect("patient")!, "Solo página 1");
         fireEvent.click(screen.getByText("Guardar Cambios"));
         await waitFor(() => expect(update).toHaveBeenCalled());
         const saved = update.mock.calls[0][1].template_json as unknown as { base: Record<string, Record<string, unknown>> };
@@ -105,7 +118,7 @@ describe("template configuration — repeat on every page", () => {
         const update = vi.spyOn(reportService, "updateReportTemplate").mockResolvedValue({} as never);
         await openTemplate();
         expect(document.body.textContent).toContain("Códigos de muestra");
-        expect(box("sample_codes") ?? screen.getByLabelText("Repetir Códigos de muestra en cada página")).toBeTruthy();
+        expect(repeatSelect("sample_codes")).toBeTruthy();
         fireEvent.click(screen.getByText("Guardar Cambios"));
         await waitFor(() => expect(update).toHaveBeenCalled());
         const saved = update.mock.calls[0][1].template_json as unknown as { base: Record<string, { is_visible: boolean }> };

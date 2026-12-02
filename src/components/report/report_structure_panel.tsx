@@ -4,11 +4,16 @@
  * Everything here belongs to THIS report (its body's order arrays and `report_layout` block): the
  * template and other reports never change. Rows reuse the template editor's sortable list (drag
  * handle plus "Subir"/"Bajar" buttons that keep keyboard focus on the moved row). Only items the
- * report added can be removed; template items can be reordered, and eligible predefined fields can
- * have their repetition and continuation-band formatting set or reset.
+ * report added can be removed; template items can be reordered, every field can have its page-1
+ * size set, and eligible predefined fields can have their repetition and continuation-band
+ * formatting set or reset (one "Formato" dialog, page by page).
+ *
+ * Row controls share one 30 px family (repetition `PillSelect`, the `ActionButtonPanel` with
+ * "Formato"/"Quitar", and the list's "Subir"/"Bajar" pill) and wrap together as one cluster.
  */
 import { useState } from "react";
 import { DeleteOutlined, DownOutlined, FontSizeOutlined, PlusOutlined, RightOutlined } from "@ant-design/icons";
+import type { ActionButtonItem } from "../ui/action_button_panel";
 import CelumaSortableList from "../ui/celuma_sortable_list";
 import ActionButtonPanel from "../ui/action_button_panel";
 import CelumaButton from "../ui/button";
@@ -22,10 +27,12 @@ import {
     ADDED_SECTION_TYPES,
     MAX_ADDED_LABEL_LENGTH,
     isEmptyBandStyle,
-    summarizeBandStyle,
+    isEmptyFirstPageStyle,
+    summarizeFieldFormat,
     type AddedBaseFieldType,
     type AddedSectionType,
     type BandStyle,
+    type FirstPageStyle,
 } from "./report_layout";
 
 export interface StructureBaseRow {
@@ -41,6 +48,8 @@ export interface StructureBaseRow {
     /** This report's explicit choice; undefined = follow the template. */
     repeatOverride?: boolean;
     bandStyle: BandStyle;
+    /** This report's page-1 size override (any visible field). */
+    firstPageStyle: FirstPageStyle;
 }
 
 export interface StructureSectionRow {
@@ -79,6 +88,25 @@ const TYPE_CHIP: React.CSSProperties = {
     whiteSpace: "nowrap",
 };
 
+const ROW_LABEL: React.CSSProperties = {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    flex: "1 1 160px",
+    minWidth: 0,
+};
+/** The row's choices and actions: one right-aligned cluster that moves below the label as a unit. */
+const ROW_CONTROLS: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+    flexWrap: "wrap",
+    rowGap: 6,
+    marginLeft: "auto",
+};
+
 type RepeatChoice = "inherit" | "on" | "off";
 
 export interface ReportStructurePanelProps {
@@ -93,7 +121,8 @@ export interface ReportStructurePanelProps {
     onReorderBase: (keys: string[]) => void;
     onReorderSections: (keys: string[]) => void;
     onSetRepeat: (key: string, choice: boolean | undefined) => void;
-    onEditBandStyle: (key: string) => void;
+    /** Opens the field's "Formato" dialog (page 1 + pages 2+). */
+    onEditFormat: (key: string) => void;
     onAddPredefined: (key: string) => void;
     onAddCustomBase: (label: string, type: AddedBaseFieldType) => void;
     onAddSection: (label: string, type: AddedSectionType) => void;
@@ -106,7 +135,7 @@ const CUSTOM_OPTION = "__custom__";
 export default function ReportStructurePanel(props: ReportStructurePanelProps) {
     const {
         readOnly, customizationCount, baseRows, sectionRows, addablePredefined, canAddBase, canAddSection,
-        onReorderBase, onReorderSections, onSetRepeat, onEditBandStyle,
+        onReorderBase, onReorderSections, onSetRepeat, onEditFormat,
         onAddPredefined, onAddCustomBase, onAddSection, onRemoveBase, onRemoveSection,
     } = props;
 
@@ -188,56 +217,58 @@ export default function ReportStructurePanel(props: ReportStructurePanelProps) {
                 moveLabel={(row) => `el campo ${row.label}`}
                 onReorder={(rows) => onReorderBase(rows.map((r) => r.key))}
                 renderItem={(row) => {
-                    const repeats = row.repeatOverride ?? row.templateRepeats;
-                    const summary = summarizeBandStyle(row.bandStyle);
+                    const summary = summarizeFieldFormat(row.firstPageStyle, row.bandStyle);
+                    const customized = !isEmptyFirstPageStyle(row.firstPageStyle) || !isEmptyBandStyle(row.bandStyle);
+                    const actions: ActionButtonItem[] = [{
+                        icon: <FontSizeOutlined />,
+                        label: "Formato",
+                        tooltip: summary
+                            ? `Formato propio de este reporte: ${summary}`
+                            : "Tamaño en la primera página y formato en páginas siguientes",
+                        ariaLabel: `Formato de ${row.label}${summary ? `: ${summary}` : ""}`,
+                        active: customized,
+                        onClick: () => onEditFormat(row.key),
+                    }];
+                    if (!readOnly && row.origin === "report") {
+                        actions.push({
+                            icon: <DeleteOutlined />,
+                            tooltip: "Quitar de este reporte",
+                            ariaLabel: `Quitar el campo ${row.label} de este reporte`,
+                            danger: true,
+                            onClick: () => onRemoveBase(row.key),
+                        });
+                    }
                     return (
                         <div data-testid={`structure-base-${row.key}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                            <span style={{ fontWeight: 600, color: tokens.textPrimary, wordBreak: "break-word", marginRight: "auto" }}>{row.label}</span>
-                            {row.kind === "custom" && <span style={TYPE_CHIP}>Personalizado</span>}
-                            {row.origin === "report" && <span style={ORIGIN_CHIP}>Agregado en este reporte</span>}
-                            {row.repeatEligible && (
-                                <PillSelect<RepeatChoice>
-                                    value={repeatValue(row)}
-                                    disabled={readOnly}
-                                    minWidth={170}
-                                    ariaLabel={`Repetir ${row.label} en páginas siguientes`}
-                                    data-testid={`structure-repeat-${row.key}`}
-                                    onChange={(v) => onSetRepeat(row.key, v === "inherit" ? undefined : v === "on")}
-                                    options={[
-                                        { value: "inherit", label: `Según plantilla (${row.templateRepeats ? "se repite" : "no se repite"})` },
-                                        { value: "on", label: "Repetir en páginas siguientes" },
-                                        { value: "off", label: "No repetir" },
-                                    ]}
-                                />
-                            )}
-                            {row.repeatEligible && (
-                                <ActionButtonPanel
-                                    size="xsmall"
-                                    actions={[{
-                                        icon: <FontSizeOutlined />,
-                                        label: summary ?? undefined,
-                                        tooltip: repeats
-                                            ? "Formato en páginas siguientes"
-                                            : "Formato en páginas siguientes (el campo no se repite)",
-                                        ariaLabel: `Formato de ${row.label} en páginas siguientes${summary ? `: ${summary}` : ""}`,
-                                        active: !isEmptyBandStyle(row.bandStyle),
-                                        disabled: !repeats,
-                                        onClick: () => onEditBandStyle(row.key),
-                                    }]}
-                                />
-                            )}
-                            {!readOnly && row.origin === "report" && (
-                                <ActionButtonPanel
-                                    size="xsmall"
-                                    actions={[{
-                                        icon: <DeleteOutlined />,
-                                        tooltip: "Quitar de este reporte",
-                                        ariaLabel: `Quitar el campo ${row.label} de este reporte`,
-                                        danger: true,
-                                        onClick: () => onRemoveBase(row.key),
-                                    }]}
-                                />
-                            )}
+                            <span style={ROW_LABEL}>
+                                <span style={{ fontWeight: 600, color: tokens.textPrimary, wordBreak: "break-word" }}>{row.label}</span>
+                                {row.kind === "custom" && <span style={TYPE_CHIP}>Personalizado</span>}
+                                {row.origin === "report" && <span style={ORIGIN_CHIP}>Agregado en este reporte</span>}
+                            </span>
+                            {/* Choices and actions wrap together, so a narrow row never strands one
+                                of them on its own line. */}
+                            <span style={ROW_CONTROLS}>
+                                {row.repeatEligible && (
+                                    <PillSelect<RepeatChoice>
+                                        value={repeatValue(row)}
+                                        disabled={readOnly}
+                                        minWidth={150}
+                                        ariaLabel={`Repetición de ${row.label}`}
+                                        data-testid={`structure-repeat-${row.key}`}
+                                        onChange={(v) => onSetRepeat(row.key, v === "inherit" ? undefined : v === "on")}
+                                        options={[
+                                            {
+                                                value: "inherit",
+                                                label: `Según plantilla: ${row.templateRepeats ? "página 1 y siguientes" : "solo página 1"}`,
+                                                selectedLabel: `Plantilla: ${row.templateRepeats ? "pág. 1 y siguientes" : "solo pág. 1"}`,
+                                            },
+                                            { value: "on", label: "Página 1 y siguientes" },
+                                            { value: "off", label: "Solo página 1" },
+                                        ]}
+                                    />
+                                )}
+                                <ActionButtonPanel size="xsmall" actions={actions} />
+                            </span>
                         </div>
                     );
                 }}
@@ -259,9 +290,11 @@ export default function ReportStructurePanel(props: ReportStructurePanelProps) {
                 onReorder={(rows) => onReorderSections(rows.map((r) => r.key))}
                 renderItem={(row) => (
                     <div data-testid={`structure-section-${row.key}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontWeight: 600, color: tokens.textPrimary, wordBreak: "break-word", marginRight: "auto" }}>{row.label}</span>
-                        <span style={TYPE_CHIP}>{SECTION_TYPE_LABELS[row.type] ?? row.type}</span>
-                        {row.origin === "report" && <span style={ORIGIN_CHIP}>Agregada en este reporte</span>}
+                        <span style={ROW_LABEL}>
+                            <span style={{ fontWeight: 600, color: tokens.textPrimary, wordBreak: "break-word" }}>{row.label}</span>
+                            <span style={TYPE_CHIP}>{SECTION_TYPE_LABELS[row.type] ?? row.type}</span>
+                            {row.origin === "report" && <span style={ORIGIN_CHIP}>Agregada en este reporte</span>}
+                        </span>
                         {!readOnly && row.origin === "report" && (
                             <ActionButtonPanel
                                 size="xsmall"

@@ -1,8 +1,9 @@
 /**
- * Céluma 1.5 (#97) — the template administrator sets the default formatting of a repeated field in
- * the continuation band (pages 2+) for NEW reports: set, change and clear, saved as
- * `template_json.base[key].band_style` with only the chosen properties; nothing stored when nothing
- * is chosen. Fields also reorder with keyboard buttons. Synthetic data only.
+ * Céluma 1.5 (#97) — the template administrator sets the default formatting of a base field for NEW
+ * reports: its page-1 size (any visible field, `template_json.base[key].first_page_style`) and, for a
+ * repeated field, the continuation band (pages 2+, `band_style`), including the opt-in «Igual que la
+ * primera página». Set, change and clear store only the chosen properties; nothing is stored when
+ * nothing is chosen. Fields also reorder with keyboard buttons. Synthetic data only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -18,9 +19,11 @@ const TEMPLATE_JSON = {
         order_code: { is_visible: true, label: "Código de orden", value: "" },
         patient: { is_visible: true, label: "Paciente", value: "", repeat_on_every_page: true },
         requesting_physician: { is_visible: true, label: "Médico solicitante", value: "" },
+        lote: { is_visible: true, label: "Lote", value: "", type: "text", is_custom: true },
+        expediente: { is_visible: false, label: "Expediente", value: "" },
     },
     sections: {},
-    base_order: ["order_code", "patient", "requesting_physician"],
+    base_order: ["order_code", "patient", "requesting_physician", "lote", "expediente"],
     section_order: [],
 };
 
@@ -64,7 +67,7 @@ async function saveTemplate() {
     return update.mock.calls[0][1].template_json as unknown as { base: Record<string, Record<string, unknown>>; base_order: string[] };
 }
 
-const formatButton = (label: string) => screen.getByRole("button", { name: `Formato de ${label} en páginas siguientes` });
+const formatButton = (label: string) => screen.getByRole("button", { name: new RegExp(`^Formato de ${label}(:|$)`) });
 
 beforeEach(() => {
     localStorage.setItem("tenant_id", "t1");
@@ -76,11 +79,22 @@ afterEach(() => {
 });
 
 describe("template configuration — continuation-band formatting (#97)", () => {
-    it("is available only while the field repeats", async () => {
+    it("is available for every visible field; pages 2+ only while the field repeats", async () => {
         mockTemplate();
         await openTemplate();
         expect((formatButton("Paciente") as HTMLButtonElement).disabled).toBe(false);
-        expect((formatButton("Código de orden") as HTMLButtonElement).disabled).toBe(true);
+        expect((formatButton("Código de orden") as HTMLButtonElement).disabled).toBe(false);
+        expect((formatButton("Lote") as HTMLButtonElement).disabled).toBe(false);
+        expect((formatButton("Expediente") as HTMLButtonElement).disabled).toBe(true);
+
+        fireEvent.click(formatButton("Código de orden"));
+        expect(await screen.findByTestId("first-page-size_pt")).toBeTruthy();
+        expect(screen.getByTestId("band-style-not-repeated")).toBeTruthy();
+        expect(screen.queryByTestId("band-style-mode")).toBeNull();
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+
+        fireEvent.click(formatButton("Lote"));
+        expect(await screen.findByTestId("band-style-not-eligible")).toBeTruthy();
     });
 
     it("stores only the chosen properties, and the inherited value names the renderer default", async () => {
@@ -89,6 +103,8 @@ describe("template configuration — continuation-band formatting (#97)", () => 
         fireEvent.click(formatButton("Paciente"));
         const size = await screen.findByTestId("band-style-size_pt");
         expect(size.textContent).toContain("Heredado: 8 pt (predeterminado)");
+        expect(screen.getByTestId("first-page-size_pt").textContent).toContain("Heredado: 10 pt (predeterminado)");
+        expect(screen.getByTestId("band-style-mode").textContent).toContain("Heredado: formato propio (predeterminado)");
         await pick(size, "12 pt");
         await pick(screen.getByTestId("band-style-italic"), "Sí");
         expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 12pt");
@@ -96,6 +112,7 @@ describe("template configuration — continuation-band formatting (#97)", () => 
         const saved = await saveTemplate();
         expect(saved.base.patient.band_style).toEqual({ size_pt: 12, italic: true });
         expect("band_style" in saved.base.order_code).toBe(false);
+        expect("first_page_style" in saved.base.patient).toBe(false);
         expect(saved.base.patient.repeat_on_every_page).toBe(true);
     });
 
@@ -112,18 +129,61 @@ describe("template configuration — continuation-band formatting (#97)", () => 
     it("reopening shows the stored values; changing and clearing them removes the key", async () => {
         mockTemplate({
             ...TEMPLATE_JSON,
-            base: { ...TEMPLATE_JSON.base, patient: { ...TEMPLATE_JSON.base.patient, band_style: { size_pt: 10, bold: true } } },
+            base: {
+                ...TEMPLATE_JSON.base,
+                patient: { ...TEMPLATE_JSON.base.patient, band_style: { size_pt: 10, bold: true }, first_page_style: { size_pt: 12 } },
+            },
         });
         await openTemplate();
-        expect(screen.getByRole("button", { name: "Formato de Paciente en páginas siguientes" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Formato de Paciente: primera página 12 pt; páginas siguientes 10 pt · negrita" })).toBeTruthy();
         fireEvent.click(formatButton("Paciente"));
         const size = await screen.findByTestId("band-style-size_pt");
         expect(size.textContent).toContain("10 pt");
         expect(screen.getByTestId("band-style-bold").textContent).toContain("Sí");
+        expect(screen.getByTestId("first-page-size_pt").textContent).toContain("12 pt");
         fireEvent.click(screen.getByTestId("band-style-reset"));
         fireEvent.click(screen.getByTestId("band-style-apply"));
         const saved = await saveTemplate();
         expect("band_style" in saved.base.patient).toBe(false);
+        expect("first_page_style" in saved.base.patient).toBe(false);
+    });
+
+    it("page-1 size applies to any visible field, repeated or not, custom included", async () => {
+        mockTemplate();
+        await openTemplate();
+        fireEvent.click(formatButton("Código de orden"));
+        await pick(await screen.findByTestId("first-page-size_pt"), "12 pt");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        fireEvent.click(formatButton("Lote"));
+        await pick(await screen.findByTestId("first-page-size_pt"), "9 pt");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        const saved = await saveTemplate();
+        expect(saved.base.order_code.first_page_style).toEqual({ size_pt: 12 });
+        expect(saved.base.lote.first_page_style).toEqual({ size_pt: 9 });
+        expect("band_style" in saved.base.order_code).toBe(false);
+    });
+
+    it("«Igual que la primera página» is opt-in, follows the page-1 size and drops the band's own values", async () => {
+        mockTemplate({
+            ...TEMPLATE_JSON,
+            base: { ...TEMPLATE_JSON.base, patient: { ...TEMPLATE_JSON.base.patient, band_style: { size_pt: 9, italic: true } } },
+        });
+        await openTemplate();
+        fireEvent.click(formatButton("Paciente"));
+        await pick(await screen.findByTestId("first-page-size_pt"), "14 pt");
+        // Still the compact band until the administrator opts in.
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 9pt");
+        await pick(screen.getByTestId("band-style-mode"), "Igual que la primera página");
+        expect(screen.getByTestId("band-style-follows").textContent).toContain("14 pt");
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 14pt");
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).not.toContain("italic");
+        // It follows page 1 as it changes.
+        await pick(screen.getByTestId("first-page-size_pt"), "11 pt");
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 11pt");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        const saved = await saveTemplate();
+        expect(saved.base.patient.band_style).toEqual({ match_first_page: true });
+        expect(saved.base.patient.first_page_style).toEqual({ size_pt: 11 });
     });
 
     it("fields reorder with keyboard buttons", async () => {
@@ -133,5 +193,18 @@ describe("template configuration — continuation-band formatting (#97)", () => 
         await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Bajar Código de orden"));
         const saved = await saveTemplate();
         expect(saved.base_order.slice(0, 3)).toEqual(["patient", "order_code", "requesting_physician"]);
+    });
+
+    it("the live preview renders the unsaved template with fictional values, page 1 and continuation", async () => {
+        mockTemplate();
+        await openTemplate();
+        expect(screen.queryByTestId("template-live-preview")).toBeNull();
+        fireEvent.click(screen.getByTestId("template-preview-toggle"));
+        const preview = await screen.findByTestId("template-live-preview");
+        expect(preview.textContent).toContain("Datos ficticios");
+        await waitFor(() => expect(screen.getByTestId("template-preview-source").textContent).toContain("Membrete neutro"));
+        fireEvent.click(screen.getByRole("button", { name: "Ver las páginas siguientes" }));
+        expect(screen.getByTestId("template-preview-viewport").dataset.previewView).toBe("continuation");
+        expect(screen.getByRole("button", { name: "Ver las páginas siguientes" }).getAttribute("aria-pressed")).toBe("true");
     });
 });

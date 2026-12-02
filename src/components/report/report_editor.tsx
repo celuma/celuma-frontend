@@ -123,7 +123,7 @@ import {
 } from "./template_defaults";
 import TemplateDefaultCue from "./template_default_cue";
 import ReportStructurePanel, { type StructureBaseRow, type StructureSectionRow } from "./report_structure_panel";
-import BandStyleDialog from "./band_style_dialog";
+import BandStyleDialog, { type FieldFormatValue } from "./band_style_dialog";
 import {
     MAX_ADDED_BASE_FIELDS,
     MAX_ADDED_SECTIONS,
@@ -132,11 +132,13 @@ import {
     isPredefinedBaseKey,
     newAddedKey,
     parseReportLayout,
+    isEmptyBandStyle,
+    isEmptyFirstPageStyle,
     serializeReportLayout,
     templateBandStyle,
+    templateFirstPageStyle,
     type AddedBaseFieldType,
     type AddedSectionType,
-    type BandStyle,
     type ReportLayout,
 } from "./report_layout";
 
@@ -827,6 +829,7 @@ const ReportEditor: React.FC = () => {
                 templateRepeats: (frozenBase[key] as { repeat_on_every_page?: boolean } | undefined)?.repeat_on_every_page === true,
                 repeatOverride: reportLayout.repeat[key],
                 bandStyle: reportLayout.band_style[key] ?? {},
+                firstPageStyle: reportLayout.first_page_style[key] ?? {},
             }];
         });
     }, [template, frozenBase, reportLayout]);
@@ -854,7 +857,8 @@ const ReportEditor: React.FC = () => {
         const sectionsMoved = relative(resolveSectionOrder(template), sharedSections) !== relative(frozenSectionOrder, sharedSections);
         return (baseMoved ? 1 : 0) + (sectionsMoved ? 1 : 0)
             + reportLayout.added_base.length + reportLayout.added_sections.length
-            + Object.keys(reportLayout.repeat).length + Object.keys(reportLayout.band_style).length;
+            + Object.keys(reportLayout.repeat).length + Object.keys(reportLayout.band_style).length
+            + Object.keys(reportLayout.first_page_style).length;
     }, [template, frozenBase, templateDefaultsSource, reportLayout]);
 
     const addablePredefined = useMemo(
@@ -925,6 +929,7 @@ const ReportEditor: React.FC = () => {
             added_base: prev.added_base.filter((k) => k !== key),
             repeat: withoutKey(prev.repeat, key),
             band_style: withoutKey(prev.band_style, key),
+            first_page_style: withoutKey(prev.first_page_style, key),
         }));
     };
     const handleAddSection = (label: string, type: AddedSectionType) => {
@@ -950,10 +955,13 @@ const ReportEditor: React.FC = () => {
             repeat: choice === undefined ? withoutKey(prev.repeat, key) : { ...prev.repeat, [key]: choice },
         }));
     };
-    const handleApplyBandStyle = (key: string, style: BandStyle) => {
+    const handleApplyFormat = (key: string, next: FieldFormatValue) => {
         updateLayout((prev) => ({
             ...prev,
-            band_style: Object.keys(style).length === 0 ? withoutKey(prev.band_style, key) : { ...prev.band_style, [key]: style },
+            band_style: isEmptyBandStyle(next.band) ? withoutKey(prev.band_style, key) : { ...prev.band_style, [key]: next.band },
+            first_page_style: isEmptyFirstPageStyle(next.firstPage)
+                ? withoutKey(prev.first_page_style, key)
+                : { ...prev.first_page_style, [key]: next.firstPage },
         }));
     };
 
@@ -3412,7 +3420,7 @@ const ReportEditor: React.FC = () => {
                                             onReorderBase={handleReorderBase}
                                             onReorderSections={handleReorderSections}
                                             onSetRepeat={handleSetRepeat}
-                                            onEditBandStyle={setBandStyleModalKey}
+                                            onEditFormat={setBandStyleModalKey}
                                             onAddPredefined={handleAddPredefined}
                                             onAddCustomBase={handleAddCustomBase}
                                             onAddSection={handleAddSection}
@@ -3520,18 +3528,29 @@ const ReportEditor: React.FC = () => {
                 </div>
             </div>
 
-            {/* Céluma 1.5 (#97): this report's formatting of a repeated field on pages 2+ */}
+            {/* Céluma 1.5 (#97): this report's formatting of a field, page 1 and pages 2+ */}
             <BandStyleDialog
                 open={bandStyleModalKey !== null}
                 fieldLabel={bandStyleModalKey ? resolveBaseFieldLabel(bandStyleModalKey, template?.base[bandStyleModalKey]) : ""}
                 sampleValue={bandStyleModalKey ? String(previewEnvelope?.report?.base?.[bandStyleModalKey]?.value ?? "") : undefined}
                 level="report"
-                value={bandStyleModalKey ? reportLayout.band_style[bandStyleModalKey] ?? {} : {}}
-                inheritedFrom={bandStyleModalKey ? templateBandStyle(frozenBase?.[bandStyleModalKey]) : undefined}
+                value={{
+                    firstPage: bandStyleModalKey ? reportLayout.first_page_style[bandStyleModalKey] ?? {} : {},
+                    band: bandStyleModalKey ? reportLayout.band_style[bandStyleModalKey] ?? {} : {},
+                }}
+                inheritedFrom={{
+                    firstPage: bandStyleModalKey ? templateFirstPageStyle(frozenBase?.[bandStyleModalKey]) : {},
+                    band: bandStyleModalKey ? templateBandStyle(frozenBase?.[bandStyleModalKey]) : {},
+                }}
+                continuation={(() => {
+                    const row = structureBaseRows.find((r) => r.key === bandStyleModalKey);
+                    if (!row?.repeatEligible) return "not_eligible";
+                    return (row.repeatOverride ?? row.templateRepeats) ? "repeats" : "not_repeated";
+                })()}
                 readOnly={!canSaveContent}
                 onCancel={() => setBandStyleModalKey(null)}
                 onApply={(next) => {
-                    if (bandStyleModalKey) handleApplyBandStyle(bandStyleModalKey, next);
+                    if (bandStyleModalKey) handleApplyFormat(bandStyleModalKey, next);
                     setBandStyleModalKey(null);
                 }}
             />

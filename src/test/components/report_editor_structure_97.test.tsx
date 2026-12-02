@@ -206,18 +206,32 @@ describe("#97 — structure panel", () => {
         await waitFor(() => expect(within(panel()).getByText("Comentario adicional")).toBeTruthy());
 
         // Repetition: on for order_code (template: no), off for patient (template: yes).
-        await pick(within(panel()).getByTestId("structure-repeat-order_code"), "Repetir en páginas siguientes");
-        await pick(within(panel()).getByTestId("structure-repeat-patient"), "No repetir");
-        await pick(within(panel()).getByTestId("structure-repeat-patient"), "Según plantilla (se repite)");
+        await pick(within(panel()).getByTestId("structure-repeat-order_code"), "Página 1 y siguientes");
+        await pick(within(panel()).getByTestId("structure-repeat-patient"), "Solo página 1");
+        await pick(within(panel()).getByTestId("structure-repeat-patient"), "Según plantilla: página 1 y siguientes");
 
-        // Formatting of the patient in the band: the inherited value names the template.
-        fireEvent.click(within(panel()).getByRole("button", { name: "Formato de Paciente en páginas siguientes" }));
-        const sizeSelect = await screen.findByTestId("band-style-size_pt");
+        // Formatting of the patient: page 1 and the band; the inherited values name the template.
+        fireEvent.click(within(panel()).getByRole("button", { name: "Formato de Paciente" }));
+        const firstSize = await screen.findByTestId("first-page-size_pt");
+        expect(firstSize.textContent).toContain("Heredado: 10 pt (predeterminado)");
+        await pick(firstSize, "12 pt");
+        expect(screen.getByTestId("first-page-preview").getAttribute("style")).toContain("font-size: 12pt");
+        expect(screen.getByTestId("band-style-mode").textContent).toContain("Heredado: formato propio");
+        const sizeSelect = screen.getByTestId("band-style-size_pt");
         expect(sizeSelect.textContent).toContain("Heredado: 9 pt (plantilla)");
         await pick(sizeSelect, "11 pt");
         await pick(screen.getByTestId("band-style-bold"), "Sí");
         fireEvent.click(screen.getByTestId("band-style-apply"));
-        await waitFor(() => expect(within(panel()).getByRole("button", { name: "Formato de Paciente en páginas siguientes: 11 pt · negrita" })).toBeTruthy());
+        const patientFormat = "Formato de Paciente: primera página 12 pt; páginas siguientes 11 pt · negrita";
+        await waitFor(() => expect(within(panel()).getByRole("button", { name: patientFormat })).toBeTruthy());
+
+        // Order code follows its page-1 typography in the band (opt-in), and the dialog says so.
+        fireEvent.click(within(panel()).getByRole("button", { name: "Formato de Código de orden" }));
+        await pick(await screen.findByTestId("band-style-mode"), "Igual que la primera página");
+        expect(screen.queryByTestId("band-style-size_pt")).toBeNull();
+        expect(screen.getByTestId("band-style-follows").textContent).toContain("10 pt");
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 10pt");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
 
         const sent = await save();
         const layout = sent.report_layout as Record<string, unknown>;
@@ -228,7 +242,8 @@ describe("#97 — structure panel", () => {
             added_base: ["expediente", customKey],
             added_sections: [sectionKey],
             repeat: { order_code: true },
-            band_style: { patient: { size_pt: 11, bold: true } },
+            band_style: { patient: { size_pt: 11, bold: true }, order_code: { match_first_page: true } },
+            first_page_style: { patient: { size_pt: 12 } },
         });
         expect(sectionKey).toMatch(/^rpt_section_[a-z0-9]{8,32}$/);
         expect((sent.base as Record<string, Record<string, unknown>>)[customKey]).toMatchObject({ label: "Lote sintético", type: "text", is_custom: true });
@@ -243,28 +258,38 @@ describe("#97 — structure panel", () => {
         // Reopen what was saved: the summary counts the choices and the rows show them.
         vi.restoreAllMocks();
         await open(sent);
-        expect(screen.getByTestId("report-structure-summary").textContent).toContain("5 ajustes propios");
+        expect(screen.getByTestId("report-structure-summary").textContent).toContain("7 ajustes propios");
         expand();
         expect(within(panel()).getAllByText("Agregado en este reporte").length).toBe(2);
         expect(within(panel()).getByText("Agregada en este reporte")).toBeTruthy();
-        expect(within(panel()).getByTestId("structure-repeat-order_code").textContent).toContain("Repetir en páginas siguientes");
-        expect(within(panel()).getByTestId("structure-repeat-patient").textContent).toContain("Según plantilla (se repite)");
-        expect(within(panel()).getByRole("button", { name: "Formato de Paciente en páginas siguientes: 11 pt · negrita" })).toBeTruthy();
+        expect(within(panel()).getByTestId("structure-repeat-order_code").textContent).toContain("Página 1 y siguientes");
+        expect(within(panel()).getByTestId("structure-repeat-patient").textContent).toContain("Plantilla: pág. 1 y siguientes");
+        expect(within(panel()).getByRole("button", { name: patientFormat })).toBeTruthy();
+        expect(within(panel()).getByRole("button", { name: "Formato de Código de orden: páginas siguientes igual que la primera página" })).toBeTruthy();
         // The custom field is editable like any other base field.
         expect(screen.getAllByText("Lote sintético").length).toBeGreaterThan(1);
     });
 
     it("reset and removal bring the body back to the template's structure", async () => {
         const reportBody = body({
-            report_layout: { version: 1, added_base: ["expediente"], repeat: { order_code: true }, band_style: { patient: { underline: true } } },
+            report_layout: {
+                version: 1,
+                added_base: ["expediente"],
+                repeat: { order_code: true },
+                band_style: { patient: { underline: true } },
+                first_page_style: { patient: { size_pt: 14 } },
+            },
         });
         (reportBody.base as Record<string, Record<string, unknown>>).expediente.is_visible = true;
         await open(reportBody);
         expand();
-        fireEvent.click(within(panel()).getByRole("button", { name: /Formato de Paciente en páginas siguientes/ }));
-        fireEvent.click(await screen.findByTestId("band-style-reset"));
+        fireEvent.click(within(panel()).getByRole("button", { name: /^Formato de Paciente/ }));
+        expect((await screen.findByTestId("first-page-size_pt")).textContent).toContain("14 pt");
+        fireEvent.click(screen.getByTestId("band-style-reset"));
+        expect(screen.getByTestId("first-page-size_pt").textContent).toContain("Heredado: 10 pt");
         fireEvent.click(screen.getByTestId("band-style-apply"));
-        await pick(within(panel()).getByTestId("structure-repeat-order_code"), "Según plantilla (no se repite)");
+        await waitFor(() => expect(within(panel()).getByRole("button", { name: "Formato de Paciente" })).toBeTruthy());
+        await pick(within(panel()).getByTestId("structure-repeat-order_code"), "Según plantilla: solo página 1");
         fireEvent.click(within(panel()).getByRole("button", { name: "Quitar el campo Expediente de este reporte" }));
         await waitFor(() => expect(within(panel()).queryByTestId("structure-base-expediente")).toBeNull());
         expect(screen.getByTestId("report-structure-summary").textContent).toContain("sigue el orden");
@@ -282,5 +307,9 @@ describe("#97 — structure panel", () => {
         expect(within(panel()).queryByRole("button", { name: /^Subir / })).toBeNull();
         const repeat = within(panel()).getByTestId("structure-repeat-order_code");
         expect((repeat.closest(".ant-select") ?? repeat).className).toContain("ant-select-disabled");
+        // The format can still be read, never changed.
+        fireEvent.click(within(panel()).getByRole("button", { name: "Formato de Paciente" }));
+        expect((await screen.findByTestId("band-style-apply")).closest("button")?.disabled).toBe(true);
+        expect(screen.getByTestId("first-page-size_pt").outerHTML).toContain("ant-select-disabled");
     });
 });

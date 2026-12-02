@@ -20,6 +20,10 @@ import { resolveRepeatedFieldRows } from "../../components/report/versioned/repe
 import {
     BAND_STYLE_DEFAULTS,
     BAND_STYLE_SIZES_PT,
+    FIRST_PAGE_DEFAULT_SIZE_PT,
+    effectiveFirstPageStyleFor,
+    resolveFirstPageStyle,
+    summarizeFieldFormat,
     addablePredefinedBaseKeys,
     newAddedKey,
     parseReportLayout,
@@ -83,6 +87,7 @@ describe("report_layout parse / serialize", () => {
             added_sections: [CUSTOM_SECTION],
             repeat: { patient: true },
             band_style: { patient: { size_pt: 10, bold: true } },
+            first_page_style: {},
         });
         expect(serializeReportLayout(parsed)).toEqual({
             version: 1,
@@ -250,5 +255,87 @@ describe("V2 renderer", () => {
         const text = renderReport(r).map((p) => p.textContent ?? "").join("\n");
         expect(text).not.toContain("Lote sintético");
         expect(text).not.toContain("Comentario agregado");
+    });
+});
+
+describe("#97 refinement — page-1 size and «Igual que la primera página»", () => {
+    const envelope = (s: CompositionScenario) => buildCompositionReport({ extraBase: { expediente: "EXP-0097" }, ...s });
+    const setTemplateFirstPage = (r: ReportEnvelope, styles: Record<string, { size_pt: number }>) => {
+        const base = (snapshotOf(r) as { base: Record<string, Record<string, unknown>> }).base;
+        for (const [k, v] of Object.entries(styles)) base[k] = { ...base[k], first_page_style: v };
+    };
+
+    it("page-1 size resolves report → template → 10 pt, the size every report printed before", () => {
+        expect(FIRST_PAGE_DEFAULT_SIZE_PT).toBe(10);
+        expect(resolveFirstPageStyle(undefined, undefined)).toEqual({ size_pt: 10, source: "default" });
+        expect(resolveFirstPageStyle(undefined, { size_pt: 12 })).toEqual({ size_pt: 12, source: "template" });
+        expect(resolveFirstPageStyle({ size_pt: 10 }, { size_pt: 12 })).toEqual({ size_pt: 10, source: "report" });
+    });
+
+    it("the match mode is opt-in, resolves by precedence and follows the page-1 size", () => {
+        // Not configured: the compact band, unchanged.
+        expect(resolveBandStyle(undefined, undefined).matchFirstPage).toBe(false);
+        // Template opts in: the band takes page-1 typography (size, regular value, no emphasis).
+        const t = resolveBandStyle(undefined, { match_first_page: true, size_pt: 9, italic: true }, 14);
+        expect(t).toMatchObject({ matchFirstPage: true, matchSource: "template" });
+        expect(t.style).toEqual({ size_pt: 14, bold: false, italic: false, underline: false });
+        expect(t.source.size_pt).toBe("first_page");
+        // A report overrides it back to its own formatting, which then inherits per property.
+        const r = resolveBandStyle({ match_first_page: false }, { match_first_page: true, size_pt: 9, italic: true }, 14);
+        expect(r).toMatchObject({ matchFirstPage: false, matchSource: "report" });
+        expect(r.style).toEqual({ size_pt: 9, bold: false, italic: true, underline: false });
+    });
+
+    it("parse/serialize keep first_page_style and drop band values unused while following page 1", () => {
+        const parsed = parseReportLayout({
+            report_layout: {
+                version: 1,
+                band_style: { patient: { match_first_page: true, size_pt: 12 }, order_code: { match_first_page: "yes" } },
+                first_page_style: { patient: { size_pt: 12, bold: true }, order_code: { size_pt: 13 }, lote: {} },
+            },
+        });
+        expect(parsed.band_style).toEqual({ patient: { match_first_page: true, size_pt: 12 } });
+        expect(parsed.first_page_style).toEqual({ patient: { size_pt: 12 } });
+        expect(serializeReportLayout(parsed)).toEqual({
+            version: 1,
+            band_style: { patient: { match_first_page: true } },
+            first_page_style: { patient: { size_pt: 12 } },
+        });
+        expect(summarizeFieldFormat({ size_pt: 12 }, { match_first_page: true }))
+            .toBe("primera página 12 pt; páginas siguientes igual que la primera página");
+        expect(summarizeFieldFormat({}, { match_first_page: false, size_pt: 9 })).toBe("páginas siguientes formato propio · 9 pt");
+    });
+
+    it("a report without any setting keeps the compact band and 10 pt rows (legacy parity)", () => {
+        const r = envelope({ repeat: ["patient", "order_code"] });
+        const layout = parseReportLayout(r.report);
+        expect(effectiveFirstPageStyleFor("patient", snapshotOf(r), layout).size_pt).toBe(10);
+        resolveRepeatedFieldRows(r, snapshotOf(r)).forEach((row) => expect(row.style).toBeUndefined());
+    });
+
+    it("a matching band row follows the effective page-1 size, template or report", () => {
+        const r = envelope({
+            repeat: ["patient", "order_code", "requesting_physician"],
+            templateBandStyle: { patient: { match_first_page: true }, order_code: { match_first_page: true, size_pt: 12 } },
+            reportLayout: { version: 1, first_page_style: { patient: { size_pt: 14 } }, band_style: { order_code: { match_first_page: false } } },
+        });
+        setTemplateFirstPage(r, { patient: { size_pt: 12 } });
+        const byKey = Object.fromEntries(resolveRepeatedFieldRows(r, snapshotOf(r)).map((row) => [row.key, row]));
+        expect(byKey.patient.style).toEqual({ size_pt: 14, bold: false, italic: false, underline: false });
+        expect(byKey.order_code.style).toEqual({ size_pt: 12, bold: false, italic: false, underline: false });
+        expect(byKey.requesting_physician.style).toBeUndefined();
+    });
+
+    it("the renderer prints page-1 rows at their resolved size and 10 pt otherwise", () => {
+        cleanup();
+        const r = envelope({ figures: 0, repeat: ["patient"], reportLayout: { version: 1, first_page_style: { order_code: { size_pt: 16 } } } });
+        setTemplateFirstPage(r, { patient: { size_pt: 12 } });
+        const ref = createRef<VersionedReportRendererV2Ref>();
+        render(<VersionedReportRendererV2 report={r} ref={ref} signerLookup={[]} />);
+        const page1 = ref.current?.getPages()[0];
+        const size = (key: string) => page1?.querySelector<HTMLElement>(`[data-base-field="${key}"]`)?.style.fontSize;
+        expect(size("order_code")).toBe("16pt");
+        expect(size("patient")).toBe("12pt");
+        expect(size("requesting_physician")).toBe("10pt");
     });
 });

@@ -15,14 +15,17 @@
  *   - `repeat`: an explicit per-report choice to repeat (`true`) or not (`false`) an eligible
  *     predefined field on pages 2+; absent = the frozen template's choice;
  *   - `band_style`: per-field formatting of that field in the continuation band, one entry per
- *     property; absent property = inherit.
+ *     property; absent property = inherit. `match_first_page: true` (opt-in) makes the band follow
+ *     the field's effective page-1 typography instead, as it changes;
+ *   - `first_page_style`: the page-1 font size of any visible base field (repeated or not).
  *   The definitions (label, type, content/value) of added items are the body's own `base[key]` /
  *   `sections[key]` entries, exactly like every other field of the body.
  *
- * Template defaults for the band live in the template itself (`template_json.base[key].band_style`)
- * and are therefore frozen with the snapshot. Precedence is resolved per property:
- * report override → captured template default → renderer default (`BAND_STYLE_DEFAULTS`, the compact
- * 8 pt band accepted on 2026-10-21). A body without `report_layout` renders exactly like before #97.
+ * Template defaults live in the template itself (`template_json.base[key].band_style` and
+ * `template_json.base[key].first_page_style`) and are therefore frozen with the snapshot. Precedence
+ * is resolved per property: report override → captured template default → renderer default
+ * (`BAND_STYLE_DEFAULTS`, the compact 8 pt band accepted on 2026-10-21; `FIRST_PAGE_DEFAULT_SIZE_PT`,
+ * the 10 pt page-1 rows). A body without `report_layout` renders exactly like before #97.
  *
  * The backend validates the same shape and limits (`app/services/report_layout.py`); this parser is
  * deliberately tolerant (an invalid entry is ignored) because it also reads stored, frozen bodies.
@@ -75,11 +78,32 @@ export interface BandStyle {
     bold?: boolean;
     italic?: boolean;
     underline?: boolean;
+    /**
+     * Opt-in: `true` = the band follows the field's effective page-1 typography (size and page-1
+     * emphasis) instead of its own properties, which are then not used. `false` = explicitly the
+     * band's own formatting (overrides a template that follows page 1). Absent = inherit.
+     */
+    match_first_page?: boolean;
 }
-export type BandStyleProperty = keyof BandStyle;
+/** The typographic properties of the band (everything except the `match_first_page` mode). */
+export type BandStyleProperty = "size_pt" | "bold" | "italic" | "underline";
 export const BAND_STYLE_PROPERTIES: readonly BandStyleProperty[] = ["size_pt", "bold", "italic", "underline"];
 
-export type ResolvedBandStyle = Required<BandStyle>;
+export type ResolvedBandStyle = Required<Pick<BandStyle, BandStyleProperty>>;
+
+/**
+ * Page 1 (#97 refinement): every visible base field prints as `Label: value` with a bold label and
+ * a regular value; only the font size is configurable. 10 pt is what every report printed before.
+ */
+export const FIRST_PAGE_DEFAULT_SIZE_PT = 10;
+export interface FirstPageStyle {
+    size_pt?: number;
+}
+export type FirstPageSource = "report" | "template" | "default";
+export interface ResolvedFirstPageStyle {
+    size_pt: number;
+    source: FirstPageSource;
+}
 
 /** The renderer default: the compact band accepted in the 2026-10-21 visual review. */
 export const BAND_STYLE_DEFAULTS: ResolvedBandStyle = Object.freeze({
@@ -89,11 +113,15 @@ export const BAND_STYLE_DEFAULTS: ResolvedBandStyle = Object.freeze({
     underline: false,
 });
 
-export type BandStyleSource = "report" | "template" | "default";
+export type BandStyleSource = "report" | "template" | "default" | "first_page";
 
 export interface ResolvedBandStyleWithSources {
     style: ResolvedBandStyle;
+    /** Where each property came from; `first_page` when the band follows page 1. */
     source: Record<BandStyleProperty, BandStyleSource>;
+    /** Whether the band follows page 1, and which level decided it. */
+    matchFirstPage: boolean;
+    matchSource: "report" | "template" | "default";
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -105,14 +133,44 @@ export function parseBandStyle(raw: unknown): BandStyle {
     if (!isRecord(raw)) return {};
     const out: BandStyle = {};
     if (typeof raw.size_pt === "number" && BAND_STYLE_SIZES_PT.includes(raw.size_pt)) out.size_pt = raw.size_pt;
-    for (const prop of ["bold", "italic", "underline"] as const) {
+    for (const prop of ["bold", "italic", "underline", "match_first_page"] as const) {
         if (typeof raw[prop] === "boolean") out[prop] = raw[prop] as boolean;
     }
     return out;
 }
 
 export function isEmptyBandStyle(style: BandStyle | null | undefined): boolean {
-    return !style || BAND_STYLE_PROPERTIES.every((p) => style[p] === undefined);
+    return !style || (BAND_STYLE_PROPERTIES.every((p) => style[p] === undefined) && style.match_first_page === undefined);
+}
+
+/** A valid page-1 style (tolerant reader): only a size from the offered list. */
+export function parseFirstPageStyle(raw: unknown): FirstPageStyle {
+    if (!isRecord(raw)) return {};
+    return typeof raw.size_pt === "number" && BAND_STYLE_SIZES_PT.includes(raw.size_pt) ? { size_pt: raw.size_pt } : {};
+}
+
+export function isEmptyFirstPageStyle(style: FirstPageStyle | null | undefined): boolean {
+    return !style || style.size_pt === undefined;
+}
+
+/** The template's default page-1 style of a field (`template_json.base[key].first_page_style`). */
+export function templateFirstPageStyle(field: unknown): FirstPageStyle {
+    return isRecord(field) ? parseFirstPageStyle(field.first_page_style) : {};
+}
+
+/** Page-1 precedence: report override → captured template default → 10 pt. */
+export function resolveFirstPageStyle(
+    reportOverride: FirstPageStyle | null | undefined,
+    templateDefault: FirstPageStyle | null | undefined,
+): ResolvedFirstPageStyle {
+    if (reportOverride?.size_pt !== undefined) return { size_pt: reportOverride.size_pt, source: "report" };
+    if (templateDefault?.size_pt !== undefined) return { size_pt: templateDefault.size_pt, source: "template" };
+    return { size_pt: FIRST_PAGE_DEFAULT_SIZE_PT, source: "default" };
+}
+
+/** The band style that reproduces a field's page-1 typography: its size, regular value, no emphasis. */
+export function firstPageTypography(firstPageSizePt: number): ResolvedBandStyle {
+    return { size_pt: firstPageSizePt, bold: false, italic: false, underline: false };
 }
 
 /** The template's default band style of a field (`template_json.base[key].band_style`). */
@@ -120,11 +178,28 @@ export function templateBandStyle(field: unknown): BandStyle {
     return isRecord(field) ? parseBandStyle(field.band_style) : {};
 }
 
-/** Per-property precedence: report override → captured template default → renderer default. */
+/**
+ * Per-property precedence: report override → captured template default → renderer default. The
+ * `match_first_page` mode resolves the same way; when it is on, the band takes the field's
+ * effective page-1 typography (`firstPageSizePt`, default 10 pt) and its own properties are unused.
+ */
 export function resolveBandStyle(
     reportOverride: BandStyle | null | undefined,
     templateDefault: BandStyle | null | undefined,
+    firstPageSizePt: number = FIRST_PAGE_DEFAULT_SIZE_PT,
 ): ResolvedBandStyleWithSources {
+    const matchSource: ResolvedBandStyleWithSources["matchSource"] = reportOverride?.match_first_page !== undefined
+        ? "report"
+        : templateDefault?.match_first_page !== undefined ? "template" : "default";
+    const matchFirstPage = (reportOverride?.match_first_page ?? templateDefault?.match_first_page) === true;
+    if (matchFirstPage) {
+        return {
+            style: firstPageTypography(firstPageSizePt),
+            source: { size_pt: "first_page", bold: "first_page", italic: "first_page", underline: "first_page" },
+            matchFirstPage,
+            matchSource,
+        };
+    }
     const style = { ...BAND_STYLE_DEFAULTS } as ResolvedBandStyle;
     const source = {} as Record<BandStyleProperty, BandStyleSource>;
     for (const prop of BAND_STYLE_PROPERTIES) {
@@ -140,7 +215,7 @@ export function resolveBandStyle(
             source[prop] = "default";
         }
     }
-    return { style, source };
+    return { style, source, matchFirstPage, matchSource };
 }
 
 export function isDefaultBandStyle(style: ResolvedBandStyle): boolean {
@@ -156,10 +231,11 @@ export interface ReportLayout {
     added_sections: string[];
     repeat: Record<string, boolean>;
     band_style: Record<string, BandStyle>;
+    first_page_style: Record<string, FirstPageStyle>;
 }
 
 export function emptyReportLayout(): ReportLayout {
-    return { added_base: [], added_sections: [], repeat: {}, band_style: {} };
+    return { added_base: [], added_sections: [], repeat: {}, band_style: {}, first_page_style: {} };
 }
 
 function uniqueStrings(raw: unknown, keyPattern?: (k: string) => boolean): string[] {
@@ -190,6 +266,13 @@ export function parseReportLayout(body: unknown): ReportLayout {
             if (!isEmptyBandStyle(parsed)) band_style[k] = parsed;
         }
     }
+    const first_page_style: Record<string, FirstPageStyle> = {};
+    if (isRecord(raw.first_page_style)) {
+        for (const [k, v] of Object.entries(raw.first_page_style)) {
+            const parsed = parseFirstPageStyle(v);
+            if (!isEmptyFirstPageStyle(parsed)) first_page_style[k] = parsed;
+        }
+    }
     return {
         added_base: uniqueStrings(raw.added_base, (k) => PREDEFINED_BASE_KEYS.has(k) || ADDED_BASE_KEY_PATTERN.test(k))
             .slice(0, MAX_ADDED_BASE_FIELDS),
@@ -197,6 +280,7 @@ export function parseReportLayout(body: unknown): ReportLayout {
             .slice(0, MAX_ADDED_SECTIONS),
         repeat,
         band_style,
+        first_page_style,
     };
 }
 
@@ -204,7 +288,8 @@ export function isEmptyReportLayout(layout: ReportLayout): boolean {
     return layout.added_base.length === 0
         && layout.added_sections.length === 0
         && Object.keys(layout.repeat).length === 0
-        && Object.keys(layout.band_style).length === 0;
+        && Object.keys(layout.band_style).length === 0
+        && Object.keys(layout.first_page_style ?? {}).length === 0;
 }
 
 /**
@@ -222,10 +307,19 @@ export function serializeReportLayout(layout: ReportLayout): Record<string, unkn
     for (const [k, v] of Object.entries(layout.band_style)) {
         if (isEmptyBandStyle(v)) continue;
         const s: BandStyle = {};
-        for (const p of BAND_STYLE_PROPERTIES) if (v[p] !== undefined) (s as Record<string, unknown>)[p] = v[p];
+        if (v.match_first_page !== undefined) s.match_first_page = v.match_first_page;
+        // While the band follows page 1 its own properties are not used, so they are not stored.
+        if (v.match_first_page !== true) {
+            for (const p of BAND_STYLE_PROPERTIES) if (v[p] !== undefined) (s as Record<string, unknown>)[p] = v[p];
+        }
         styles[k] = s;
     }
     if (Object.keys(styles).length) out.band_style = styles;
+    const firstPage: Record<string, FirstPageStyle> = {};
+    for (const [k, v] of Object.entries(layout.first_page_style ?? {})) {
+        if (!isEmptyFirstPageStyle(v)) firstPage[k] = { size_pt: v.size_pt };
+    }
+    if (Object.keys(firstPage).length) out.first_page_style = firstPage;
     return out;
 }
 
@@ -326,14 +420,28 @@ export function resolveEffectiveReportTemplate(
     return { ...merged, base_order: baseOrder, section_order: sectionOrder };
 }
 
+function frozenBaseOf(snapshotTemplate: unknown): Record<string, unknown> {
+    return isRecord(snapshotTemplate) && isRecord(snapshotTemplate.base) ? snapshotTemplate.base : {};
+}
+
+/** The effective page-1 style of `key` for this report. */
+export function effectiveFirstPageStyleFor(
+    key: string,
+    snapshotTemplate: unknown,
+    layout: ReportLayout,
+): ResolvedFirstPageStyle {
+    return resolveFirstPageStyle(layout.first_page_style?.[key], templateFirstPageStyle(frozenBaseOf(snapshotTemplate)[key]));
+}
+
 /** The effective band style of `key` for this report, with where each property came from. */
 export function effectiveBandStyleFor(
     key: string,
     snapshotTemplate: unknown,
     layout: ReportLayout,
 ): ResolvedBandStyleWithSources {
-    const frozenBase = isRecord(snapshotTemplate) && isRecord(snapshotTemplate.base) ? snapshotTemplate.base : {};
-    return resolveBandStyle(layout.band_style[key], templateBandStyle(frozenBase[key]));
+    const frozen = frozenBaseOf(snapshotTemplate)[key];
+    const firstPage = effectiveFirstPageStyleFor(key, snapshotTemplate, layout);
+    return resolveBandStyle(layout.band_style[key], templateBandStyle(frozen), firstPage.size_pt);
 }
 
 /** Spanish names used by both editors. */
@@ -352,7 +460,9 @@ export function describeBandStyleValue(prop: BandStyleProperty, value: number | 
 /** A short Spanish summary of the explicit values stored at a level ("10 pt · negrita"), or null. */
 export function summarizeBandStyle(style: BandStyle | null | undefined): string | null {
     if (isEmptyBandStyle(style)) return null;
+    if (style?.match_first_page === true) return "igual que la primera página";
     const parts: string[] = [];
+    if (style?.match_first_page === false) parts.push("formato propio");
     if (style?.size_pt !== undefined) parts.push(`${style.size_pt} pt`);
     for (const prop of ["bold", "italic", "underline"] as const) {
         const v = style?.[prop];
@@ -360,4 +470,16 @@ export function summarizeBandStyle(style: BandStyle | null | undefined): string 
         parts.push(`${v ? "" : "sin "}${BAND_STYLE_PROPERTY_LABELS[prop].toLowerCase()}`);
     }
     return parts.join(" · ");
+}
+
+/**
+ * The summary of a field's formatting stored at one level, page by page, for row labels and accessible
+ * names ("primera página 12 pt; páginas siguientes igual que la primera página"), or null.
+ */
+export function summarizeFieldFormat(firstPage: FirstPageStyle | null | undefined, band: BandStyle | null | undefined): string | null {
+    const parts: string[] = [];
+    if (!isEmptyFirstPageStyle(firstPage)) parts.push(`primera página ${firstPage?.size_pt} pt`);
+    const bandSummary = summarizeBandStyle(band);
+    if (bandSummary) parts.push(`páginas siguientes ${bandSummary}`);
+    return parts.length ? parts.join("; ") : null;
 }

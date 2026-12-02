@@ -211,7 +211,12 @@ export function measureElementMm(host: HTMLElement, el: HTMLElement, widthPx: nu
     probe.style.cssText = `position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none;width:${widthPx}px;`;
     probe.appendChild(el);
     host.appendChild(probe);
-    const heightPx = el.getBoundingClientRect().height;
+    const rect = el.getBoundingClientRect();
+    // A host drawn inside a CSS transform (the template editor's scaled live preview, #97) reports a
+    // scaled rect; undo that scale so bands reserve their real height. Unscaled surfaces (report
+    // preview, local print, official PDF) have a ratio of exactly 1 and measure as before.
+    const ratio = rect.width > 0 && el.offsetWidth > 0 ? el.offsetWidth / rect.width : 1;
+    const heightPx = rect.height * (Math.abs(ratio - 1) > 0.01 ? ratio : 1);
     probe.remove();
     return Math.ceil(heightPx * pxToMm * 10) / 10;
 }
