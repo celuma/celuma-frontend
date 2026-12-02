@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Layout, Card, Button, DatePicker, Form, message, Space, Popconfirm, Typography, Empty, Spin, Select as AntSelect, Divider } from "antd";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Layout, Card, Button, DatePicker, Form, message, Space, Popconfirm, Typography, Empty, Spin, Divider } from "antd";
 import CelumaButton from "../components/ui/button";
 import CelumaModal from "../components/ui/celuma_modal";
 import CelumaSwitch from "../components/ui/celuma_switch";
@@ -9,7 +9,7 @@ import ActionButtonPanel from "../components/ui/action_button_panel";
 import Checkbox from "../components/ui/checkbox";
 import Tooltip from "../components/ui/tooltip";
 import FloatingCaptionSelect from "../components/ui/floating_caption_select";
-import { PlusOutlined, EditOutlined, DeleteOutlined, CloseOutlined, SaveOutlined, FileTextOutlined, FormOutlined, SafetyCertificateOutlined, BgColorsOutlined } from "@ant-design/icons";
+import { PlusOutlined, EditOutlined, DeleteOutlined, CloseOutlined, SaveOutlined, FileTextOutlined, FormOutlined, SafetyCertificateOutlined, BgColorsOutlined, FontSizeOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useNavigate, useLocation } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
@@ -19,6 +19,9 @@ import { tokens, cardStyle, cardTitleStyle } from "../components/design/tokens";
 import PageHeader from "../components/ui/page_header";
 import SearchField from "../components/ui/search_field";
 import CelumaSortableList from "../components/ui/celuma_sortable_list";
+import PillSelect from "../components/ui/pill_select";
+import BandStyleDialog from "../components/report/band_style_dialog";
+import { isEmptyBandStyle, summarizeBandStyle, templateBandStyle, type BandStyle } from "../components/report/report_layout";
 import FloatingCaptionInput from "../components/ui/floating_caption_input";
 import CelumaTextArea from "../components/ui/textarea_field";
 import Panel from "../components/ui/panel";
@@ -85,6 +88,9 @@ interface EditableRowProps {
     repeatable?: boolean;
     repeatOnEveryPage?: boolean;
     onToggleRepeat?: (key: string, checked: boolean) => void;
+    /** Céluma 1.5 (#97): the field's default formatting in the continuation band, for new reports. */
+    bandStyle?: BandStyle;
+    onEditBandStyle?: (key: string, label: string) => void;
     onToggleVisible: (key: string, checked: boolean) => void;
     onRename: (key: string, newLabel: string) => void;
     onChangeType?: (key: string, newType: TemplateFieldType) => void;
@@ -104,6 +110,8 @@ function EditableRow({
     repeatable = false,
     repeatOnEveryPage = false,
     onToggleRepeat,
+    bandStyle,
+    onEditBandStyle,
     onToggleVisible,
     onRename,
     onChangeType,
@@ -193,11 +201,27 @@ function EditableRow({
                         Repetir en cada página
                     </Checkbox>
                 )}
+                {repeatable && onEditBandStyle && (
+                    <ActionButtonPanel
+                        size="xxsmall"
+                        actions={[{
+                            icon: <FontSizeOutlined />,
+                            tooltip: isVisible && repeatOnEveryPage
+                                ? `Formato en páginas siguientes${summarizeBandStyle(bandStyle) ? `: ${summarizeBandStyle(bandStyle)}` : " (predeterminado)"}`
+                                : "Formato en páginas siguientes (marca «Repetir en cada página» para usarlo)",
+                            ariaLabel: `Formato de ${label} en páginas siguientes`,
+                            active: !isEmptyBandStyle(bandStyle),
+                            disabled: !isVisible || !repeatOnEveryPage,
+                            onClick: () => onEditBandStyle(itemKey, label),
+                        }]}
+                    />
+                )}
                 {!isPredefined && type && onChangeType && (
-                    <TypePillSelect
+                    <PillSelect<TemplateFieldType>
                         value={type}
                         onChange={(v) => onChangeType(itemKey, v)}
                         options={typeOptions}
+                        ariaLabel={`Tipo de ${label}`}
                     />
                 )}
                 {!isPredefined && (
@@ -261,56 +285,6 @@ const CUSTOM_CHIP_STYLE: React.CSSProperties = {
     whiteSpace: "nowrap",
 };
 
-/** A compact, pill-shaped antd Select re-skinned to the Céluma language for
- * inline use inside a row (teal ring on hover/focus, tinted at rest). */
-function TypePillSelect({
-    value,
-    onChange,
-    options,
-}: {
-    value: TemplateFieldType;
-    onChange: (v: TemplateFieldType) => void;
-    options: { value: TemplateFieldType; label: string }[];
-}) {
-    const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-    return (
-        <>
-            <style>{`
-                .tps-${uid} .ant-select-selector {
-                    background: #f8fafc !important;
-                    border: 1.5px solid #e5e7eb !important;
-                    border-radius: 999px !important;
-                    height: 26px !important;
-                    padding: 0 10px !important;
-                    display: flex !important;
-                    align-items: center !important;
-                }
-                .tps-${uid}:hover .ant-select-selector,
-                .tps-${uid}.ant-select-focused .ant-select-selector {
-                    border-color: ${tokens.primary} !important;
-                }
-                .tps-${uid} .ant-select-selection-item {
-                    font-size: 11px !important;
-                    font-weight: 600;
-                    line-height: 22px !important;
-                    color: ${tokens.textPrimary};
-                }
-                .tps-${uid} .ant-select-arrow { color: ${tokens.primary}; font-size: 9px; }
-            `}</style>
-            <AntSelect
-                className={`tps-${uid}`}
-                size="small"
-                value={value}
-                style={{ minWidth: 118 }}
-                onChange={(v) => onChange(v as TemplateFieldType)}
-                options={options}
-                dropdownMatchSelectWidth={false}
-                dropdownStyle={{ borderRadius: 12 }}
-            />
-        </>
-    );
-}
-
 // DraggableList component
 interface DraggableListProps {
     items: DraggableItem[];
@@ -318,6 +292,7 @@ interface DraggableListProps {
     isSection?: boolean;
     onReorder: (newItems: DraggableItem[]) => void;
     onToggleRepeat?: (key: string, checked: boolean) => void;
+    onEditBandStyle?: (key: string, label: string) => void;
     onToggleVisible: (key: string, checked: boolean) => void;
     onRename: (key: string, newLabel: string) => void;
     onChangeType?: (key: string, newType: TemplateFieldType) => void;
@@ -331,17 +306,27 @@ function DraggableList({
     isSection = false,
     onReorder,
     onToggleRepeat,
+    onEditBandStyle,
     onToggleVisible,
     onRename,
     onChangeType,
     onRemove,
     onEditDefaultValue,
 }: DraggableListProps) {
+    const labelOf = (item: DraggableItem) => {
+        if (isPredefined(item.key)) {
+            return isSection
+                ? (DEFAULT_SECTIONS[item.key]?.label ?? item.key)
+                : resolveBaseFieldLabel(item.key, item.cfg as { label?: string });
+        }
+        return (item.cfg as { label?: string }).label ?? item.key;
+    };
     return (
         <CelumaSortableList
             items={items}
             onReorder={onReorder}
             gap={8}
+            moveLabel={labelOf}
             renderItem={(item) => {
                 const cfg = item.cfg;
                 const custom = cfg as ReportBaseFieldCustom & ReportSectionTextCustom;
@@ -384,6 +369,8 @@ function DraggableList({
                         repeatable={!isSection && predefined && !!onToggleRepeat}
                         repeatOnEveryPage={(cfg as { repeat_on_every_page?: boolean }).repeat_on_every_page === true}
                         onToggleRepeat={onToggleRepeat}
+                        bandStyle={templateBandStyle(cfg)}
+                        onEditBandStyle={onEditBandStyle}
                         onToggleVisible={onToggleVisible}
                         onRename={onRename}
                         onChangeType={onChangeType}
@@ -443,6 +430,9 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
         currentValue: string;
     } | null>(null);
     const [defaultDraftValue, setDefaultDraftValue] = useState<string>("");
+
+    // ---- Céluma 1.5 (#97): continuation-band formatting defaults of a repeated field ----
+    const [bandStyleModal, setBandStyleModal] = useState<{ key: string; label: string } | null>(null);
 
     // ---- Default letterhead (second post-Phase 2 remediation, UX) ----
     // Lives inside the template's standard form — a simple <Select> of
@@ -663,6 +653,19 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                 const { repeat_on_every_page: _previous, ...rest } = item.cfg as ReportBaseFieldConfig;
                 void _previous;
                 return { ...item, cfg: (checked ? { ...rest, repeat_on_every_page: true } : rest) as ReportBaseFieldConfig };
+            })
+        );
+    };
+
+    // Céluma 1.5 (#97): only the properties an administrator sets are stored; an emptied style
+    // removes the key, so a template that never used the option keeps its exact previous JSON.
+    const setBaseBandStyle = (key: string, style: BandStyle) => {
+        setBaseItems((prev) =>
+            prev.map((item) => {
+                if (item.key !== key) return item;
+                const { band_style: _previous, ...rest } = item.cfg as ReportBaseFieldConfig & { band_style?: BandStyle };
+                void _previous;
+                return { ...item, cfg: (isEmptyBandStyle(style) ? rest : { ...rest, band_style: style }) as ReportBaseFieldConfig };
             })
         );
     };
@@ -967,6 +970,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                             isSection={false}
                             onReorder={setBaseItems}
                             onToggleRepeat={toggleBaseRepeat}
+                            onEditBandStyle={(key, label) => setBandStyleModal({ key, label })}
                             onToggleVisible={toggleBaseVisible}
                             onRename={renameBaseField}
                             onChangeType={changeBaseFieldType}
@@ -1122,6 +1126,18 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                     {editorPanel}
                 </div>
             </div>
+
+            <BandStyleDialog
+                open={bandStyleModal !== null}
+                fieldLabel={bandStyleModal?.label ?? ""}
+                level="template"
+                value={templateBandStyle(baseItems.find((i) => i.key === bandStyleModal?.key)?.cfg)}
+                onCancel={() => setBandStyleModal(null)}
+                onApply={(next) => {
+                    if (bandStyleModal) setBaseBandStyle(bandStyleModal.key, next);
+                    setBandStyleModal(null);
+                }}
+            />
 
             {/* ---- Modal: create custom base field ---- */}
             <CelumaModal

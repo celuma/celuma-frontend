@@ -48,6 +48,12 @@ export interface CompositionScenario {
     longCaptions?: boolean;
     /** Carry a synthetic amendment identification block, as an amended emission does (#48). */
     amendment?: boolean;
+    /** Céluma 1.5 (#97): template defaults of the continuation band, per base field. */
+    templateBandStyle?: Record<string, Record<string, unknown>>;
+    /** Céluma 1.5 (#97): the report's own `report_layout` block (stored verbatim). */
+    reportLayout?: Record<string, unknown>;
+    /** Céluma 1.5 (#97): labels of base fields in the frozen template (e.g. a long label). */
+    labels?: Record<string, string>;
 }
 
 /** Synthetic internal amendment information that must never reach the document (#48). */
@@ -178,6 +184,15 @@ export function buildCompositionReport(s: CompositionScenario): ReportEnvelope {
     snapshot.template.sections = { ...content.sections } as Record<string, unknown>;
 
     if (s.amendment) content.amendment = { ...SYNTHETIC_AMENDMENT };
+    for (const [key, style] of Object.entries(s.templateBandStyle ?? {})) {
+        if (snapshot.template.base[key]) snapshot.template.base[key] = { ...snapshot.template.base[key], band_style: style };
+    }
+    if (s.reportLayout) (content as unknown as Record<string, unknown>).report_layout = s.reportLayout;
+    for (const [key, label] of Object.entries(s.labels ?? {})) {
+        if (snapshot.template.base[key]) snapshot.template.base[key] = { ...snapshot.template.base[key], label };
+        const b = (content.base as unknown as Record<string, Record<string, unknown>>)[key];
+        if (b) b.label = label;
+    }
 
     // --- signature
     const sig = s.signature ?? "signed";

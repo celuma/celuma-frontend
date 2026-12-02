@@ -56,11 +56,13 @@ import { useLocalPrint, localPrintMarkForStatus } from "../../hooks/use_local_pr
 import type {
     ReportEnvelope, ReportFullResponse, ReportStatus,
     ReportTemplateJSON, ReportSectionText,
-    ReportBaseFieldConfig, ReportBaseFieldCustom, TemplateImageItem,
+    ReportBaseFieldConfig, ReportBaseFieldCustom, ReportSectionTextCustom, TemplateImageItem,
     TemplateOrderInput, AmendmentCategory,
 } from "../../models/report";
 import {
     AMENDMENT_CATEGORY_LABELS,
+    DEFAULT_BASE_FIELDS,
+    resolveBaseFieldLabel,
     buildEmptyReportContent,
     isSectionIncludedInReport,
     DESCRIPTION_SECTION_KEYS,
@@ -120,6 +122,23 @@ import {
     type TemplateDefaultScope,
 } from "./template_defaults";
 import TemplateDefaultCue from "./template_default_cue";
+import ReportStructurePanel, { type StructureBaseRow, type StructureSectionRow } from "./report_structure_panel";
+import BandStyleDialog from "./band_style_dialog";
+import {
+    MAX_ADDED_BASE_FIELDS,
+    MAX_ADDED_SECTIONS,
+    addablePredefinedBaseKeys,
+    emptyReportLayout,
+    isPredefinedBaseKey,
+    newAddedKey,
+    parseReportLayout,
+    serializeReportLayout,
+    templateBandStyle,
+    type AddedBaseFieldType,
+    type AddedSectionType,
+    type BandStyle,
+    type ReportLayout,
+} from "./report_layout";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -364,6 +383,11 @@ const ReportEditor: React.FC = () => {
     // the bootstrap read (the backend freezes exactly that one or refuses with 409). Set only by
     // the loader; never the live template of an existing report. Null = no reliable baseline.
     const [templateDefaultsSource, setTemplateDefaultsSource] = useState<Record<string, unknown> | null>(null);
+
+    // Céluma 1.5 (#97): this report's own structure/formatting overrides (`report_layout`), on top
+    // of its frozen template. Order lives in `template.base_order`/`section_order` (the body's order).
+    const [reportLayout, setReportLayout] = useState<ReportLayout>(emptyReportLayout);
+    const [bandStyleModalKey, setBandStyleModalKey] = useState<string | null>(null);
 
     // Which figure control must hold focus after a reorder (see moveImage).
     const pendingFigureFocus = useRef<{ key: string; direction: "up" | "down" } | null>(null);
@@ -775,6 +799,164 @@ const ReportEditor: React.FC = () => {
             .filter(([, v]) => v?.is_visible);
     }, [template]);
 
+    // ---------------------------------------------------------------------------
+    // Céluma 1.5 (#97): report-level structure (order, additions, repetition, band formatting)
+    // ---------------------------------------------------------------------------
+
+    // The frozen (or, before the first save, to-be-frozen) template decides what can be added and
+    // what is inherited. Without one (not V2, unreadable snapshot) the panel is not offered.
+    const frozenBase = useMemo(
+        () => ((templateDefaultsSource as { base?: Record<string, ReportBaseFieldConfig> } | null)?.base ?? null),
+        [templateDefaultsSource],
+    );
+    const structureAvailable = Boolean(template && frozenBase && !legacyAuthoringBlocked);
+
+    const structureBaseRows = useMemo<StructureBaseRow[]>(() => {
+        if (!template || !frozenBase) return [];
+        return resolveBaseOrder(template).flatMap((key): StructureBaseRow[] => {
+            const field = template.base[key];
+            if (!field?.is_visible) return [];
+            const custom = isCustomField(field);
+            if (!custom && !isPredefinedBaseKey(key, field)) return [];
+            return [{
+                key,
+                label: resolveBaseFieldLabel(key, field),
+                kind: custom ? "custom" : "predefined",
+                origin: reportLayout.added_base.includes(key) ? "report" : "template",
+                repeatEligible: !custom,
+                templateRepeats: (frozenBase[key] as { repeat_on_every_page?: boolean } | undefined)?.repeat_on_every_page === true,
+                repeatOverride: reportLayout.repeat[key],
+                bandStyle: reportLayout.band_style[key] ?? {},
+            }];
+        });
+    }, [template, frozenBase, reportLayout]);
+
+    const structureSectionRows = useMemo<StructureSectionRow[]>(
+        () => templateSections.map(([key, section]) => ({
+            key,
+            label: section.label,
+            type: section.type,
+            origin: reportLayout.added_sections.includes(key) ? "report" : "template",
+        })),
+        [templateSections, reportLayout],
+    );
+
+    // Order changes count once per list; additions, repetition choices and formatted fields each count.
+    const structureCustomizationCount = useMemo(() => {
+        if (!template || !frozenBase) return 0;
+        const frozen = templateDefaultsSource as { base_order?: string[]; section_order?: string[]; sections?: Record<string, unknown> } | null;
+        const frozenBaseOrder = resolveBaseOrder({ base: frozenBase, base_order: frozen?.base_order });
+        const frozenSectionOrder = resolveSectionOrder({ sections: (frozen?.sections ?? {}) as ReportTemplateJSON["sections"], section_order: frozen?.section_order });
+        const relative = (order: string[], keep: Set<string>) => order.filter((k) => keep.has(k)).join("|");
+        const sharedBase = new Set(frozenBaseOrder.filter((k) => template.base[k] !== undefined));
+        const sharedSections = new Set(frozenSectionOrder.filter((k) => template.sections[k] !== undefined));
+        const baseMoved = relative(resolveBaseOrder(template), sharedBase) !== relative(frozenBaseOrder, sharedBase);
+        const sectionsMoved = relative(resolveSectionOrder(template), sharedSections) !== relative(frozenSectionOrder, sharedSections);
+        return (baseMoved ? 1 : 0) + (sectionsMoved ? 1 : 0)
+            + reportLayout.added_base.length + reportLayout.added_sections.length
+            + Object.keys(reportLayout.repeat).length + Object.keys(reportLayout.band_style).length;
+    }, [template, frozenBase, templateDefaultsSource, reportLayout]);
+
+    const addablePredefined = useMemo(
+        () => addablePredefinedBaseKeys(frozenBase ? { base: frozenBase, sections: {} } : null, reportLayout)
+            .map((key) => ({ key, label: resolveBaseFieldLabel(key, frozenBase?.[key]) })),
+        [frozenBase, reportLayout],
+    );
+
+    /** Puts the visible keys in their new order and leaves every hidden key where it was. */
+    const reorderVisible = (fullOrder: string[], visibleInNewOrder: string[]): string[] => {
+        const visible = new Set(visibleInNewOrder);
+        const queue = [...visibleInNewOrder];
+        return fullOrder.map((k) => (visible.has(k) ? queue.shift() ?? k : k));
+    };
+
+    const updateLayout = (fn: (prev: ReportLayout) => ReportLayout) => {
+        setReportLayout(fn);
+        markEdited();
+    };
+
+    const withoutKey = <V,>(map: Record<string, V>, key: string): Record<string, V> => {
+        const { [key]: _removed, ...rest } = map;
+        void _removed;
+        return rest;
+    };
+
+    const handleReorderBase = (keys: string[]) => {
+        setTemplate((t) => (t ? { ...t, base_order: reorderVisible(resolveBaseOrder(t), keys) } : t));
+        markEdited();
+    };
+    const handleReorderSections = (keys: string[]) => {
+        setTemplate((t) => (t ? { ...t, section_order: reorderVisible(resolveSectionOrder(t), keys) } : t));
+        markEdited();
+    };
+    const handleAddPredefined = (key: string) => {
+        setTemplate((t) => {
+            if (!t) return t;
+            const source = t.base[key] ?? frozenBase?.[key] ?? DEFAULT_BASE_FIELDS[key];
+            const order = resolveBaseOrder(t);
+            return {
+                ...t,
+                base: { ...t.base, [key]: { ...source, is_visible: true } },
+                base_order: order.includes(key) ? order : [...order, key],
+            };
+        });
+        updateLayout((prev) => ({ ...prev, added_base: [...prev.added_base, key] }));
+    };
+    const handleAddCustomBase = (label: string, type: AddedBaseFieldType) => {
+        const key = newAddedKey("base", Object.keys(template?.base ?? {}));
+        const field: ReportBaseFieldCustom = { is_visible: true, label, value: "", type, is_custom: true };
+        setTemplate((t) => (t ? { ...t, base: { ...t.base, [key]: field }, base_order: [...resolveBaseOrder(t), key] } : t));
+        setBaseValues((prev) => ({ ...prev, [key]: "" }));
+        updateLayout((prev) => ({ ...prev, added_base: [...prev.added_base, key] }));
+    };
+    const handleRemoveBase = (key: string) => {
+        setTemplate((t) => {
+            if (!t) return t;
+            const frozen = frozenBase?.[key];
+            if (frozen && !isCustomField(t.base[key])) {
+                // A predefined field the template hides: back to the template's own definition.
+                return { ...t, base: { ...t.base, [key]: { ...frozen } } };
+            }
+            return { ...t, base: withoutKey(t.base, key), base_order: resolveBaseOrder(t).filter((k) => k !== key) };
+        });
+        setBaseValues((prev) => withoutKey(prev, key));
+        updateLayout((prev) => ({
+            ...prev,
+            added_base: prev.added_base.filter((k) => k !== key),
+            repeat: withoutKey(prev.repeat, key),
+            band_style: withoutKey(prev.band_style, key),
+        }));
+    };
+    const handleAddSection = (label: string, type: AddedSectionType) => {
+        const key = newAddedKey("section", Object.keys(template?.sections ?? {}));
+        const section: ReportSectionTextCustom = { is_visible: true, label, type, content: "", is_custom: true };
+        setTemplate((t) => (t ? { ...t, sections: { ...t.sections, [key]: section }, section_order: [...resolveSectionOrder(t), key] } : t));
+        setSectionContent((prev) => ({ ...prev, [key]: "" }));
+        updateLayout((prev) => ({ ...prev, added_sections: [...prev.added_sections, key] }));
+    };
+    const handleRemoveSection = (key: string) => {
+        setTemplate((t) => (t ? {
+            ...t,
+            sections: withoutKey(t.sections, key),
+            section_order: resolveSectionOrder(t).filter((k) => k !== key),
+        } : t));
+        setSectionContent((prev) => withoutKey(prev, key));
+        setExcludedTables((prev) => withoutKey(prev, key));
+        updateLayout((prev) => ({ ...prev, added_sections: prev.added_sections.filter((k) => k !== key) }));
+    };
+    const handleSetRepeat = (key: string, choice: boolean | undefined) => {
+        updateLayout((prev) => ({
+            ...prev,
+            repeat: choice === undefined ? withoutKey(prev.repeat, key) : { ...prev.repeat, [key]: choice },
+        }));
+    };
+    const handleApplyBandStyle = (key: string, style: BandStyle) => {
+        updateLayout((prev) => ({
+            ...prev,
+            band_style: Object.keys(style).length === 0 ? withoutKey(prev.band_style, key) : { ...prev.band_style, [key]: style },
+        }));
+    };
+
     // Images section key
     const imagesSectionKey = useMemo(
         () => templateSections.find(([, v]) => v.type === "images")?.[0] ?? null,
@@ -790,6 +972,7 @@ const ReportEditor: React.FC = () => {
             setLoadingData(true);
             setLoadError(null);
             setTemplateDefaultsSource(null);
+            setReportLayout(emptyReportLayout());
             // #68: whatever is loaded now is the saved baseline.
             markSaved(editRevisionRef.current);
             setSaveFailure(null);
@@ -894,8 +1077,20 @@ const ReportEditor: React.FC = () => {
                     // Fuse the saved report's order arrays into the template state so the
                     // editor panel and buildEnvelope both use the same effective order.
                     const { baseOrder: savedBO, sectionOrder: savedSO } = resolveDisplayOrder(baseTmpl, savedReport);
+                    // Céluma 1.5 (#97): a predefined field this report added is shown although the
+                    // template copy hides it (report-only custom items already arrive through the
+                    // merge above, from the body's own definitions).
+                    const savedLayout = full.report?.schema_version === 2 ? parseReportLayout(savedReport) : emptyReportLayout();
+                    const layoutBase = { ...baseTmpl.base };
+                    for (const key of savedLayout.added_base) {
+                        if (isPredefinedBaseKey(key, layoutBase[key])) {
+                            layoutBase[key] = { ...(layoutBase[key] ?? DEFAULT_BASE_FIELDS[key]), is_visible: true };
+                        }
+                    }
+                    setReportLayout(savedLayout);
                     const effectiveTmpl: ReportTemplateJSON = {
                         ...baseTmpl,
+                        base: layoutBase,
                         sections,
                         base_order: savedBO,
                         section_order: savedSO,
@@ -1180,9 +1375,9 @@ const ReportEditor: React.FC = () => {
     // `previewEnvelope`); save, submit and local print always read the live values.
     const composeEnvelope = useCallback((content: AuthoredContent): ReportEnvelope => {
         const tmpl = template ?? EMPTY_TEMPLATE_JSON;
-        // When a report has already been saved, preserve its stored order.
-        const { baseOrder, sectionOrder } = resolveDisplayOrder(tmpl, envelope?.report);
-        const tmplWithSavedOrder = { ...tmpl, base_order: baseOrder, section_order: sectionOrder };
+        // The editor's template already carries this report's order: the stored one when the report
+        // was loaded (see the loader), changed only by the structure panel (#97).
+        const tmplWithSavedOrder = { ...tmpl, base_order: resolveBaseOrder(tmpl), section_order: resolveSectionOrder(tmpl) };
         const report = buildEmptyReportContent(tmplWithSavedOrder);
 
         // Fill predefined base values from full data
@@ -1287,6 +1482,12 @@ const ReportEditor: React.FC = () => {
             ...(preservedSignatureUrl ? { signature_url: preservedSignatureUrl } : {}),
         };
 
+        // Céluma 1.5 (#97): this report's own structure/formatting overrides. Nothing is written when
+        // nothing is customized, so such a body is saved exactly as before.
+        // Read live (not through the settled preview copy): a structural choice shows at once.
+        const layoutBlock = serializeReportLayout(reportLayout);
+        if (layoutBlock) (report as unknown as Record<string, unknown>).report_layout = layoutBlock;
+
         // Céluma 1.4 (#13): an amendment draft keeps its identification; only
         // the change note is the author's (the backend ignores the rest).
         const persistedAmendment = envelope?.report?.amendment;
@@ -1339,7 +1540,9 @@ const ReportEditor: React.FC = () => {
         } else if (v2CreationTemplateId && selectedLetterheadPresentation) {
             report.rendering_snapshot = {
                 schema_version: 2,
-                template: tmplWithSavedOrder as unknown as Record<string, unknown>,
+                // The snapshot-to-be is the bootstrapped template (#92), never the editor's copy with
+                // this report's own additions (#97), which travel in `report_layout` instead.
+                template: (templateDefaultsSource ?? tmplWithSavedOrder) as unknown as Record<string, unknown>,
                 presentation: selectedLetterheadPresentation,
             };
         }
@@ -1408,7 +1611,7 @@ const ReportEditor: React.FC = () => {
         studyTypeName, showSignatureSection, requireDigitalSignature,
         v2CreationTemplateId, v2CreationTemplateHash, selectedLetterheadVersionId,
         selectedLetterheadPresentation,
-        selectedLetterheadResources, letterheadDirty, amendmentNote,
+        selectedLetterheadResources, letterheadDirty, amendmentNote, templateDefaultsSource, reportLayout,
     ]);
 
     const buildEnvelope = useCallback(
@@ -3195,6 +3398,30 @@ const ReportEditor: React.FC = () => {
                                     </div>
                                 )}
 
+                                {structureAvailable && (
+                                    <>
+                                        <Divider />
+                                        <ReportStructurePanel
+                                            readOnly={!canSaveContent}
+                                            customizationCount={structureCustomizationCount}
+                                            baseRows={structureBaseRows}
+                                            sectionRows={structureSectionRows}
+                                            addablePredefined={addablePredefined}
+                                            canAddBase={reportLayout.added_base.length < MAX_ADDED_BASE_FIELDS}
+                                            canAddSection={reportLayout.added_sections.length < MAX_ADDED_SECTIONS}
+                                            onReorderBase={handleReorderBase}
+                                            onReorderSections={handleReorderSections}
+                                            onSetRepeat={handleSetRepeat}
+                                            onEditBandStyle={setBandStyleModalKey}
+                                            onAddPredefined={handleAddPredefined}
+                                            onAddCustomBase={handleAddCustomBase}
+                                            onAddSection={handleAddSection}
+                                            onRemoveBase={handleRemoveBase}
+                                            onRemoveSection={handleRemoveSection}
+                                        />
+                                    </>
+                                )}
+
                                 <Divider />
 
                                 {/* Signature configuration (T7).
@@ -3292,6 +3519,22 @@ const ReportEditor: React.FC = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Céluma 1.5 (#97): this report's formatting of a repeated field on pages 2+ */}
+            <BandStyleDialog
+                open={bandStyleModalKey !== null}
+                fieldLabel={bandStyleModalKey ? resolveBaseFieldLabel(bandStyleModalKey, template?.base[bandStyleModalKey]) : ""}
+                sampleValue={bandStyleModalKey ? String(previewEnvelope?.report?.base?.[bandStyleModalKey]?.value ?? "") : undefined}
+                level="report"
+                value={bandStyleModalKey ? reportLayout.band_style[bandStyleModalKey] ?? {} : {}}
+                inheritedFrom={bandStyleModalKey ? templateBandStyle(frozenBase?.[bandStyleModalKey]) : undefined}
+                readOnly={!canSaveContent}
+                onCancel={() => setBandStyleModalKey(null)}
+                onApply={(next) => {
+                    if (bandStyleModalKey) handleApplyBandStyle(bandStyleModalKey, next);
+                    setBandStyleModalKey(null);
+                }}
+            />
 
             {/* Table section edit modal */}
             <CelumaModal

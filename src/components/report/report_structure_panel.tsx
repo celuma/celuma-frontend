@@ -1,0 +1,393 @@
+/**
+ * Céluma 1.5 (#97): the report editor's "Estructura del reporte" panel.
+ *
+ * Everything here belongs to THIS report (its body's order arrays and `report_layout` block): the
+ * template and other reports never change. Rows reuse the template editor's sortable list (drag
+ * handle plus "Subir"/"Bajar" buttons that keep keyboard focus on the moved row). Only items the
+ * report added can be removed; template items can be reordered, and eligible predefined fields can
+ * have their repetition and continuation-band formatting set or reset.
+ */
+import { useState } from "react";
+import { DeleteOutlined, DownOutlined, FontSizeOutlined, PlusOutlined, RightOutlined } from "@ant-design/icons";
+import CelumaSortableList from "../ui/celuma_sortable_list";
+import ActionButtonPanel from "../ui/action_button_panel";
+import CelumaButton from "../ui/button";
+import CelumaModal from "../ui/celuma_modal";
+import FloatingCaptionInput from "../ui/floating_caption_input";
+import FloatingCaptionSelect from "../ui/floating_caption_select";
+import PillSelect from "../ui/pill_select";
+import SectionTitle from "../ui/section_title";
+import { tokens } from "../design/tokens";
+import {
+    ADDED_SECTION_TYPES,
+    MAX_ADDED_LABEL_LENGTH,
+    isEmptyBandStyle,
+    summarizeBandStyle,
+    type AddedBaseFieldType,
+    type AddedSectionType,
+    type BandStyle,
+} from "./report_layout";
+
+export interface StructureBaseRow {
+    key: string;
+    label: string;
+    kind: "predefined" | "custom";
+    /** "report" = added by this report (removable). */
+    origin: "template" | "report";
+    /** A visible predefined field: may repeat on pages 2+. */
+    repeatEligible: boolean;
+    /** The captured template's choice. */
+    templateRepeats: boolean;
+    /** This report's explicit choice; undefined = follow the template. */
+    repeatOverride?: boolean;
+    bandStyle: BandStyle;
+}
+
+export interface StructureSectionRow {
+    key: string;
+    label: string;
+    type: string;
+    origin: "template" | "report";
+}
+
+const SECTION_TYPE_LABELS: Record<string, string> = {
+    text: "Texto",
+    numeric: "Numérico",
+    richtext: "Texto enriquecido",
+    table: "Tabla",
+    images: "Imágenes",
+};
+
+const ORIGIN_CHIP: React.CSSProperties = {
+    background: tokens.secondaryTint,
+    color: "#b4473f",
+    fontSize: 11,
+    fontWeight: 600,
+    padding: "3px 10px",
+    borderRadius: 999,
+    lineHeight: 1.4,
+    whiteSpace: "nowrap",
+};
+const TYPE_CHIP: React.CSSProperties = {
+    background: `${tokens.primary}14`,
+    color: "#1f7a75",
+    fontSize: 11,
+    fontWeight: 600,
+    padding: "3px 10px",
+    borderRadius: 999,
+    lineHeight: 1.4,
+    whiteSpace: "nowrap",
+};
+
+type RepeatChoice = "inherit" | "on" | "off";
+
+export interface ReportStructurePanelProps {
+    readOnly: boolean;
+    /** How many choices this report makes on top of its template (order, additions, repetition, format). */
+    customizationCount: number;
+    baseRows: StructureBaseRow[];
+    sectionRows: StructureSectionRow[];
+    addablePredefined: { key: string; label: string }[];
+    canAddBase: boolean;
+    canAddSection: boolean;
+    onReorderBase: (keys: string[]) => void;
+    onReorderSections: (keys: string[]) => void;
+    onSetRepeat: (key: string, choice: boolean | undefined) => void;
+    onEditBandStyle: (key: string) => void;
+    onAddPredefined: (key: string) => void;
+    onAddCustomBase: (label: string, type: AddedBaseFieldType) => void;
+    onAddSection: (label: string, type: AddedSectionType) => void;
+    onRemoveBase: (key: string) => void;
+    onRemoveSection: (key: string) => void;
+}
+
+const CUSTOM_OPTION = "__custom__";
+
+export default function ReportStructurePanel(props: ReportStructurePanelProps) {
+    const {
+        readOnly, customizationCount, baseRows, sectionRows, addablePredefined, canAddBase, canAddSection,
+        onReorderBase, onReorderSections, onSetRepeat, onEditBandStyle,
+        onAddPredefined, onAddCustomBase, onAddSection, onRemoveBase, onRemoveSection,
+    } = props;
+
+    // Collapsed by default: the panel repeats every field label, and most reports keep the template's
+    // structure. The summary line says whether this report customizes anything.
+    const [expanded, setExpanded] = useState(false);
+    const [fieldModal, setFieldModal] = useState(false);
+    const [fieldChoice, setFieldChoice] = useState<string>(CUSTOM_OPTION);
+    const [fieldLabel, setFieldLabel] = useState("");
+    const [fieldType, setFieldType] = useState<AddedBaseFieldType>("text");
+    const [sectionModal, setSectionModal] = useState(false);
+    const [sectionLabel, setSectionLabel] = useState("");
+    const [sectionType, setSectionType] = useState<AddedSectionType>("richtext");
+    const [labelError, setLabelError] = useState<string | undefined>(undefined);
+
+    const openFieldModal = () => {
+        setFieldChoice(addablePredefined[0]?.key ?? CUSTOM_OPTION);
+        setFieldLabel("");
+        setFieldType("text");
+        setLabelError(undefined);
+        setFieldModal(true);
+    };
+    const openSectionModal = () => {
+        setSectionLabel("");
+        setSectionType("richtext");
+        setLabelError(undefined);
+        setSectionModal(true);
+    };
+    const validLabel = (raw: string): string | null => {
+        const trimmed = raw.trim();
+        if (!trimmed) { setLabelError("Escribe un nombre."); return null; }
+        if (trimmed.length > MAX_ADDED_LABEL_LENGTH) { setLabelError(`Usa como máximo ${MAX_ADDED_LABEL_LENGTH} caracteres.`); return null; }
+        return trimmed;
+    };
+
+    const repeatValue = (row: StructureBaseRow): RepeatChoice =>
+        row.repeatOverride === undefined ? "inherit" : row.repeatOverride ? "on" : "off";
+
+    return (
+        <section aria-labelledby="report-structure-title" data-testid="report-structure-panel">
+            <SectionTitle
+                style={{ marginBottom: 4 }}
+                extra={(
+                    <CelumaButton
+                        size="xsmall"
+                        icon={expanded ? <DownOutlined /> : <RightOutlined />}
+                        aria-expanded={expanded}
+                        aria-controls="report-structure-body"
+                        data-testid="report-structure-toggle"
+                        onClick={() => setExpanded((v) => !v)}
+                    >
+                        {expanded ? "Ocultar" : readOnly ? "Ver estructura" : "Personalizar estructura"}
+                    </CelumaButton>
+                )}
+            >
+                <span id="report-structure-title">Estructura del reporte</span>
+            </SectionTitle>
+            <p style={{ margin: "0 0 12px", fontSize: 13, color: tokens.textSecondary, lineHeight: 1.45 }} data-testid="report-structure-summary">
+                {customizationCount === 0
+                    ? "Este reporte sigue el orden, los campos y el formato de su plantilla."
+                    : `Este reporte tiene ${customizationCount === 1 ? "1 ajuste propio" : `${customizationCount} ajustes propios`} sobre su plantilla.`}
+                {" "}Los cambios aplican solo a este reporte; la plantilla y los demás reportes no cambian.
+            </p>
+            {expanded && (
+            <div id="report-structure-body">
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "4px 0 8px" }}>
+                <h4 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: tokens.textPrimary }}>Datos generales</h4>
+                {!readOnly && (
+                    <CelumaButton size="xsmall" icon={<PlusOutlined />} disabled={!canAddBase} onClick={openFieldModal}>
+                        Agregar campo
+                    </CelumaButton>
+                )}
+            </div>
+            <CelumaSortableList
+                items={baseRows}
+                disabled={readOnly}
+                gap={6}
+                moveLabel={(row) => `el campo ${row.label}`}
+                onReorder={(rows) => onReorderBase(rows.map((r) => r.key))}
+                renderItem={(row) => {
+                    const repeats = row.repeatOverride ?? row.templateRepeats;
+                    const summary = summarizeBandStyle(row.bandStyle);
+                    return (
+                        <div data-testid={`structure-base-${row.key}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                            <span style={{ fontWeight: 600, color: tokens.textPrimary, wordBreak: "break-word", marginRight: "auto" }}>{row.label}</span>
+                            {row.kind === "custom" && <span style={TYPE_CHIP}>Personalizado</span>}
+                            {row.origin === "report" && <span style={ORIGIN_CHIP}>Agregado en este reporte</span>}
+                            {row.repeatEligible && (
+                                <PillSelect<RepeatChoice>
+                                    value={repeatValue(row)}
+                                    disabled={readOnly}
+                                    minWidth={170}
+                                    ariaLabel={`Repetir ${row.label} en páginas siguientes`}
+                                    data-testid={`structure-repeat-${row.key}`}
+                                    onChange={(v) => onSetRepeat(row.key, v === "inherit" ? undefined : v === "on")}
+                                    options={[
+                                        { value: "inherit", label: `Según plantilla (${row.templateRepeats ? "se repite" : "no se repite"})` },
+                                        { value: "on", label: "Repetir en páginas siguientes" },
+                                        { value: "off", label: "No repetir" },
+                                    ]}
+                                />
+                            )}
+                            {row.repeatEligible && (
+                                <ActionButtonPanel
+                                    size="xsmall"
+                                    actions={[{
+                                        icon: <FontSizeOutlined />,
+                                        label: summary ?? undefined,
+                                        tooltip: repeats
+                                            ? "Formato en páginas siguientes"
+                                            : "Formato en páginas siguientes (el campo no se repite)",
+                                        ariaLabel: `Formato de ${row.label} en páginas siguientes${summary ? `: ${summary}` : ""}`,
+                                        active: !isEmptyBandStyle(row.bandStyle),
+                                        disabled: !repeats,
+                                        onClick: () => onEditBandStyle(row.key),
+                                    }]}
+                                />
+                            )}
+                            {!readOnly && row.origin === "report" && (
+                                <ActionButtonPanel
+                                    size="xsmall"
+                                    actions={[{
+                                        icon: <DeleteOutlined />,
+                                        tooltip: "Quitar de este reporte",
+                                        ariaLabel: `Quitar el campo ${row.label} de este reporte`,
+                                        danger: true,
+                                        onClick: () => onRemoveBase(row.key),
+                                    }]}
+                                />
+                            )}
+                        </div>
+                    );
+                }}
+            />
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "16px 0 8px" }}>
+                <h4 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: tokens.textPrimary }}>Secciones</h4>
+                {!readOnly && (
+                    <CelumaButton size="xsmall" icon={<PlusOutlined />} disabled={!canAddSection} onClick={openSectionModal}>
+                        Agregar sección
+                    </CelumaButton>
+                )}
+            </div>
+            <CelumaSortableList
+                items={sectionRows}
+                disabled={readOnly}
+                gap={6}
+                moveLabel={(row) => `la sección ${row.label}`}
+                onReorder={(rows) => onReorderSections(rows.map((r) => r.key))}
+                renderItem={(row) => (
+                    <div data-testid={`structure-section-${row.key}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontWeight: 600, color: tokens.textPrimary, wordBreak: "break-word", marginRight: "auto" }}>{row.label}</span>
+                        <span style={TYPE_CHIP}>{SECTION_TYPE_LABELS[row.type] ?? row.type}</span>
+                        {row.origin === "report" && <span style={ORIGIN_CHIP}>Agregada en este reporte</span>}
+                        {!readOnly && row.origin === "report" && (
+                            <ActionButtonPanel
+                                size="xsmall"
+                                actions={[{
+                                    icon: <DeleteOutlined />,
+                                    tooltip: "Quitar de este reporte",
+                                    ariaLabel: `Quitar la sección ${row.label} de este reporte`,
+                                    danger: true,
+                                    onClick: () => onRemoveSection(row.key),
+                                }]}
+                            />
+                        )}
+                    </div>
+                )}
+            />
+            </div>
+            )}
+
+            <CelumaModal
+                title="Agregar campo a este reporte"
+                open={fieldModal}
+                onCancel={() => setFieldModal(false)}
+                width={520}
+                destroyOnClose
+                footer={[
+                    <CelumaButton key="cancel" size="small" danger onClick={() => setFieldModal(false)}>Cancelar</CelumaButton>,
+                    <CelumaButton
+                        key="add"
+                        size="small"
+                        type="primary"
+                        data-testid="structure-add-field-confirm"
+                        onClick={() => {
+                            if (fieldChoice !== CUSTOM_OPTION) {
+                                onAddPredefined(fieldChoice);
+                                setFieldModal(false);
+                                return;
+                            }
+                            const label = validLabel(fieldLabel);
+                            if (!label) return;
+                            onAddCustomBase(label, fieldType);
+                            setFieldModal(false);
+                        }}
+                    >
+                        Agregar
+                    </CelumaButton>,
+                ]}
+            >
+                <div style={{ display: "grid", gap: 14 }}>
+                    <FloatingCaptionSelect
+                        label="Campo"
+                        value={fieldChoice}
+                        onChange={(v) => setFieldChoice(v ?? CUSTOM_OPTION)}
+                        data-testid="structure-add-field-choice"
+                        options={[
+                            ...addablePredefined.map((f) => ({ value: f.key, label: `${f.label} (del sistema)` })),
+                            { value: CUSTOM_OPTION, label: "Campo personalizado" },
+                        ]}
+                    />
+                    {fieldChoice === CUSTOM_OPTION ? (
+                        <>
+                            <FloatingCaptionInput
+                                label="Nombre del campo"
+                                requiredMark
+                                value={fieldLabel}
+                                maxLength={MAX_ADDED_LABEL_LENGTH}
+                                error={labelError}
+                                onChange={(e) => { setFieldLabel(e.target.value); setLabelError(undefined); }}
+                                data-testid="structure-add-field-label"
+                            />
+                            <FloatingCaptionSelect
+                                label="Tipo"
+                                value={fieldType}
+                                onChange={(v) => setFieldType((v as AddedBaseFieldType) ?? "text")}
+                                options={[{ value: "text", label: "Texto" }, { value: "numeric", label: "Numérico" }]}
+                            />
+                        </>
+                    ) : (
+                        <p style={{ margin: 0, fontSize: 13, color: tokens.textSecondary }}>
+                            Su valor lo llena Céluma con los datos de la orden; no se escribe a mano.
+                        </p>
+                    )}
+                </div>
+            </CelumaModal>
+
+            <CelumaModal
+                title="Agregar sección a este reporte"
+                open={sectionModal}
+                onCancel={() => setSectionModal(false)}
+                width={520}
+                destroyOnClose
+                footer={[
+                    <CelumaButton key="cancel" size="small" danger onClick={() => setSectionModal(false)}>Cancelar</CelumaButton>,
+                    <CelumaButton
+                        key="add"
+                        size="small"
+                        type="primary"
+                        data-testid="structure-add-section-confirm"
+                        onClick={() => {
+                            const label = validLabel(sectionLabel);
+                            if (!label) return;
+                            onAddSection(label, sectionType);
+                            setSectionModal(false);
+                        }}
+                    >
+                        Agregar
+                    </CelumaButton>,
+                ]}
+            >
+                <div style={{ display: "grid", gap: 14 }}>
+                    <FloatingCaptionInput
+                        label="Nombre de la sección"
+                        requiredMark
+                        value={sectionLabel}
+                        maxLength={MAX_ADDED_LABEL_LENGTH}
+                        error={labelError}
+                        onChange={(e) => { setSectionLabel(e.target.value); setLabelError(undefined); }}
+                        data-testid="structure-add-section-label"
+                    />
+                    <FloatingCaptionSelect
+                        label="Tipo"
+                        value={sectionType}
+                        onChange={(v) => setSectionType((v as AddedSectionType) ?? "richtext")}
+                        options={ADDED_SECTION_TYPES.map((t) => ({ value: t, label: SECTION_TYPE_LABELS[t] }))}
+                    />
+                </div>
+            </CelumaModal>
+        </section>
+    );
+}

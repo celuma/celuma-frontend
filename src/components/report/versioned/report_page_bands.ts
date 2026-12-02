@@ -11,6 +11,7 @@
  * the content width (owner correction 2026-10-30, #45; it was right-aligned before).
  */
 import { formatSignedDate } from "../signature_format";
+import type { ResolvedBandStyle } from "../report_layout";
 
 /** Maximum signature image area (owner-reviewed #14 design: 45 mm x 12 mm). */
 export const SIGNATURE_IMAGE_MAX_WIDTH_MM = 45;
@@ -23,6 +24,9 @@ export interface RepeatedFieldRow {
     key: string;
     label: string;
     value: string;
+    /** Céluma 1.5 (#97): present only when the field's resolved band formatting differs from the
+     *  renderer default (8 pt, bold label, regular value); absent rows are drawn exactly as before. */
+    style?: ResolvedBandStyle;
 }
 
 export interface RepeatedBandStyle {
@@ -36,6 +40,12 @@ export interface RepeatedBandStyle {
  * lines, so a long patient name, several requesting physicians or many sample codes make the band
  * taller (and the body shorter) instead of being cropped. Rows carry printable values only: an empty
  * field is left out before it gets here (#44, `resolveRepeatedFieldRows`).
+ *
+ * Céluma 1.5 (#97): a row with its own formatting sets it on its own item — size for the label/value
+ * pair, `bold` for the value (the label is always bold), italic and underline for the pair — and the
+ * items of a band that mixes sizes share a baseline. The band's own 8 pt, line height and gaps are
+ * unchanged, so rows without formatting keep their exact geometry. The band is measured afterwards,
+ * so a taller or wrapped band reserves its real height on every continuation page.
  */
 export function buildRepeatedFieldsBand(rows: RepeatedFieldRow[], style: RepeatedBandStyle): HTMLElement {
     const band = document.createElement("div");
@@ -51,6 +61,7 @@ export function buildRepeatedFieldsBand(rows: RepeatedFieldRow[], style: Repeate
     band.style.fontSize = `${style.fontSizePt}pt`;
     band.style.lineHeight = "1.25";
     band.style.color = "#000";
+    if (rows.some((row) => row.style && row.style.size_pt !== style.fontSizePt)) band.style.alignItems = "baseline";
     rows.forEach((row) => {
         const item = document.createElement("div");
         item.dataset.repeatedField = row.key;
@@ -60,6 +71,13 @@ export function buildRepeatedFieldsBand(rows: RepeatedFieldRow[], style: Repeate
         label.textContent = `${row.label}:`;
         item.appendChild(label);
         item.appendChild(document.createTextNode(` ${row.value}`));
+        if (row.style) {
+            item.dataset.bandStyle = "custom";
+            if (row.style.size_pt !== style.fontSizePt) item.style.fontSize = `${row.style.size_pt}pt`;
+            if (row.style.bold) item.style.fontWeight = "bold";
+            if (row.style.italic) item.style.fontStyle = "italic";
+            if (row.style.underline) item.style.textDecoration = "underline";
+        }
         band.appendChild(item);
     });
     return band;
