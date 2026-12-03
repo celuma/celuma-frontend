@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Layout, Card, Button, DatePicker, Form, message, Space, Popconfirm, Typography, Empty, Spin, Select as AntSelect, Divider } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Layout, Card, Button, DatePicker, Form, Grid, message, Space, Popconfirm, Typography, Empty, Spin, Divider } from "antd";
 import CelumaButton from "../components/ui/button";
 import CelumaModal from "../components/ui/celuma_modal";
 import CelumaSwitch from "../components/ui/celuma_switch";
@@ -9,7 +9,7 @@ import ActionButtonPanel from "../components/ui/action_button_panel";
 import Checkbox from "../components/ui/checkbox";
 import Tooltip from "../components/ui/tooltip";
 import FloatingCaptionSelect from "../components/ui/floating_caption_select";
-import { PlusOutlined, EditOutlined, DeleteOutlined, CloseOutlined, SaveOutlined, FileTextOutlined, FormOutlined, SafetyCertificateOutlined, BgColorsOutlined } from "@ant-design/icons";
+import { PlusOutlined, EditOutlined, DeleteOutlined, CloseOutlined, SaveOutlined, FileTextOutlined, FormOutlined, SafetyCertificateOutlined, BgColorsOutlined, FontSizeOutlined, EyeOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useNavigate, useLocation } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
@@ -19,6 +19,24 @@ import { tokens, cardStyle, cardTitleStyle } from "../components/design/tokens";
 import PageHeader from "../components/ui/page_header";
 import SearchField from "../components/ui/search_field";
 import CelumaSortableList from "../components/ui/celuma_sortable_list";
+import PillSelect from "../components/ui/pill_select";
+import BandStyleDialog from "../components/report/band_style_dialog";
+import TemplateLivePreview from "../components/report/template_live_preview";
+import { templatePreviewSampleValue } from "../components/report/versioned/template_preview_fixture";
+import type { ActionButtonItem } from "../components/ui/action_button_panel";
+import type { FieldFormatValue } from "../components/report/band_style_dialog";
+import {
+    isEmptyBandStyle,
+    isEmptyFirstPageStyle,
+    summarizeFieldFormat,
+    templateBandStyle,
+    templateFirstPageStyle,
+    BAND_LAYOUT_LABELS,
+    parseBandLayout,
+    type BandLayout,
+    type BandStyle,
+    type FirstPageStyle,
+} from "../components/report/report_layout";
 import FloatingCaptionInput from "../components/ui/floating_caption_input";
 import CelumaTextArea from "../components/ui/textarea_field";
 import Panel from "../components/ui/panel";
@@ -85,6 +103,9 @@ interface EditableRowProps {
     repeatable?: boolean;
     repeatOnEveryPage?: boolean;
     onToggleRepeat?: (key: string, checked: boolean) => void;
+    /** Céluma 1.5 (#97): the field's default formatting (page 1 and continuation band), for new reports. */
+    fieldFormat?: FieldFormatValue;
+    onEditFormat?: (key: string, label: string) => void;
     onToggleVisible: (key: string, checked: boolean) => void;
     onRename: (key: string, newLabel: string) => void;
     onChangeType?: (key: string, newType: TemplateFieldType) => void;
@@ -104,6 +125,8 @@ function EditableRow({
     repeatable = false,
     repeatOnEveryPage = false,
     onToggleRepeat,
+    fieldFormat,
+    onEditFormat,
     onToggleVisible,
     onRename,
     onChangeType,
@@ -137,6 +160,7 @@ function EditableRow({
                 <Checkbox
                     checked={isVisible}
                     onChange={(e) => onToggleVisible(itemKey, e.target.checked)}
+                    aria-label={`Mostrar ${label} en el reporte`}
                     style={{ marginTop: 0 }}
                 />
 
@@ -174,65 +198,81 @@ function EditableRow({
                 )}
             </div>
 
-            {/* Right group: type + tags + action buttons */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+            {/* Right group: type + tags, then the row's choices and actions as one cluster. Every
+                control is the 30 px row family (PillSelect, xsmall ActionButtonPanel, the list's
+                "Subir"/"Bajar"), so sizes and hit areas match and the cluster wraps as a unit. */}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8, rowGap: 6, marginLeft: "auto" }}>
                 {isPredefined && type && (
                     <span style={FIELD_TYPE_CHIP_STYLE}>
                         {type === "images" ? "Imágenes" : type === "richtext" ? "Texto enriquecido" : type === "numeric" ? "Numérico" : "Texto"}
                     </span>
-                )}
-                {repeatable && onToggleRepeat && (
-                    <Checkbox
-                        checked={isVisible && repeatOnEveryPage}
-                        disabled={!isVisible}
-                        onChange={(e) => onToggleRepeat(itemKey, e.target.checked)}
-                        aria-label={`Repetir ${label} en cada página`}
-                        data-testid={`repeat-${itemKey}`}
-                        style={{ fontSize: 12, whiteSpace: "nowrap" }}
-                    >
-                        Repetir en cada página
-                    </Checkbox>
-                )}
-                {!isPredefined && type && onChangeType && (
-                    <TypePillSelect
-                        value={type}
-                        onChange={(v) => onChangeType(itemKey, v)}
-                        options={typeOptions}
-                    />
                 )}
                 {!isPredefined && (
                     <span style={CUSTOM_CHIP_STYLE}>
                         {isSection ? "Personalizada" : "Personalizado"}
                     </span>
                 )}
-
-                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    {effectiveType !== undefined && onEditDefaultValue && (
-                        <ActionButtonPanel
-                            size="xxsmall"
-                            actions={[{
-                                icon: <FormOutlined />,
-                                tooltip: `${isSection ? "Contenido" : "Valor"} por defecto`,
-                                ariaLabel: `${isSection ? "Contenido" : "Valor"} por defecto`,
-                                active: !!currentValue,
-                                onClick: () => onEditDefaultValue(itemKey, label, effectiveType, currentValue ?? ""),
-                            }]}
-                        />
-                    )}
-
-                    {!isPredefined && (
-                        <ActionButtonPanel
-                            size="xxsmall"
-                            actions={[{
-                                icon: <DeleteOutlined />,
-                                tooltip: "Eliminar",
-                                ariaLabel: "Eliminar",
-                                danger: true,
-                                onClick: () => onRemove(itemKey),
-                            }]}
-                        />
-                    )}
-                </div>
+                {!isPredefined && type && onChangeType && (
+                    <PillSelect<TemplateFieldType>
+                        value={type}
+                        onChange={(v) => onChangeType(itemKey, v)}
+                        options={typeOptions}
+                        ariaLabel={`Tipo de ${label}`}
+                    />
+                )}
+                {repeatable && onToggleRepeat && (
+                    <PillSelect<"off" | "on">
+                        value={isVisible && repeatOnEveryPage ? "on" : "off"}
+                        disabled={!isVisible}
+                        minWidth={150}
+                        onChange={(v) => onToggleRepeat(itemKey, v === "on")}
+                        ariaLabel={`Repetición de ${label}`}
+                        data-testid={`repeat-${itemKey}`}
+                        options={[
+                            { value: "off", label: "Solo página 1" },
+                            { value: "on", label: "Página 1 y siguientes" },
+                        ]}
+                    />
+                )}
+                {(() => {
+                    const actions: ActionButtonItem[] = [];
+                    if (onEditFormat) {
+                        const summary = summarizeFieldFormat(fieldFormat?.firstPage, fieldFormat?.band);
+                        actions.push({
+                            icon: <FontSizeOutlined />,
+                            label: "Formato",
+                            tooltip: !isVisible
+                                ? "Muestra el campo para darle formato"
+                                : summary
+                                    ? `Formato predeterminado: ${summary}`
+                                    : "Tamaño en la primera página y formato en páginas siguientes",
+                            ariaLabel: `Formato de ${label}${summary ? `: ${summary}` : ""}`,
+                            active: Boolean(summary),
+                            disabled: !isVisible,
+                            onClick: () => onEditFormat(itemKey, label),
+                        });
+                    }
+                    if (effectiveType !== undefined && onEditDefaultValue) {
+                        const what = isSection ? "Contenido" : "Valor";
+                        actions.push({
+                            icon: <FormOutlined />,
+                            tooltip: `${what} por defecto`,
+                            ariaLabel: `${what} por defecto de ${label}`,
+                            active: !!currentValue,
+                            onClick: () => onEditDefaultValue(itemKey, label, effectiveType, currentValue ?? ""),
+                        });
+                    }
+                    if (!isPredefined) {
+                        actions.push({
+                            icon: <DeleteOutlined />,
+                            tooltip: "Eliminar",
+                            ariaLabel: `Eliminar ${label}`,
+                            danger: true,
+                            onClick: () => onRemove(itemKey),
+                        });
+                    }
+                    return actions.length ? <ActionButtonPanel size="xsmall" actions={actions} /> : null;
+                })()}
             </div>
         </div>
     );
@@ -261,56 +301,6 @@ const CUSTOM_CHIP_STYLE: React.CSSProperties = {
     whiteSpace: "nowrap",
 };
 
-/** A compact, pill-shaped antd Select re-skinned to the Céluma language for
- * inline use inside a row (teal ring on hover/focus, tinted at rest). */
-function TypePillSelect({
-    value,
-    onChange,
-    options,
-}: {
-    value: TemplateFieldType;
-    onChange: (v: TemplateFieldType) => void;
-    options: { value: TemplateFieldType; label: string }[];
-}) {
-    const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-    return (
-        <>
-            <style>{`
-                .tps-${uid} .ant-select-selector {
-                    background: #f8fafc !important;
-                    border: 1.5px solid #e5e7eb !important;
-                    border-radius: 999px !important;
-                    height: 26px !important;
-                    padding: 0 10px !important;
-                    display: flex !important;
-                    align-items: center !important;
-                }
-                .tps-${uid}:hover .ant-select-selector,
-                .tps-${uid}.ant-select-focused .ant-select-selector {
-                    border-color: ${tokens.primary} !important;
-                }
-                .tps-${uid} .ant-select-selection-item {
-                    font-size: 11px !important;
-                    font-weight: 600;
-                    line-height: 22px !important;
-                    color: ${tokens.textPrimary};
-                }
-                .tps-${uid} .ant-select-arrow { color: ${tokens.primary}; font-size: 9px; }
-            `}</style>
-            <AntSelect
-                className={`tps-${uid}`}
-                size="small"
-                value={value}
-                style={{ minWidth: 118 }}
-                onChange={(v) => onChange(v as TemplateFieldType)}
-                options={options}
-                dropdownMatchSelectWidth={false}
-                dropdownStyle={{ borderRadius: 12 }}
-            />
-        </>
-    );
-}
-
 // DraggableList component
 interface DraggableListProps {
     items: DraggableItem[];
@@ -318,6 +308,7 @@ interface DraggableListProps {
     isSection?: boolean;
     onReorder: (newItems: DraggableItem[]) => void;
     onToggleRepeat?: (key: string, checked: boolean) => void;
+    onEditFormat?: (key: string, label: string) => void;
     onToggleVisible: (key: string, checked: boolean) => void;
     onRename: (key: string, newLabel: string) => void;
     onChangeType?: (key: string, newType: TemplateFieldType) => void;
@@ -331,17 +322,27 @@ function DraggableList({
     isSection = false,
     onReorder,
     onToggleRepeat,
+    onEditFormat,
     onToggleVisible,
     onRename,
     onChangeType,
     onRemove,
     onEditDefaultValue,
 }: DraggableListProps) {
+    const labelOf = (item: DraggableItem) => {
+        if (isPredefined(item.key)) {
+            return isSection
+                ? (DEFAULT_SECTIONS[item.key]?.label ?? item.key)
+                : resolveBaseFieldLabel(item.key, item.cfg as { label?: string });
+        }
+        return (item.cfg as { label?: string }).label ?? item.key;
+    };
     return (
         <CelumaSortableList
             items={items}
             onReorder={onReorder}
             gap={8}
+            moveLabel={labelOf}
             renderItem={(item) => {
                 const cfg = item.cfg;
                 const custom = cfg as ReportBaseFieldCustom & ReportSectionTextCustom;
@@ -384,6 +385,8 @@ function DraggableList({
                         repeatable={!isSection && predefined && !!onToggleRepeat}
                         repeatOnEveryPage={(cfg as { repeat_on_every_page?: boolean }).repeat_on_every_page === true}
                         onToggleRepeat={onToggleRepeat}
+                        fieldFormat={isSection ? undefined : { firstPage: templateFirstPageStyle(cfg), band: templateBandStyle(cfg) }}
+                        onEditFormat={isSection ? undefined : onEditFormat}
                         onToggleVisible={onToggleVisible}
                         onRename={onRename}
                         onChangeType={onChangeType}
@@ -426,6 +429,9 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
 
     // ---- Signature metadata flags (T7) ----
     const [showSignatureSection, setShowSignatureSection] = useState(false);
+
+    // ---- Céluma 1.5 (#97): continuation-band layout for new reports (only "lines" is stored) ----
+    const [bandLayout, setBandLayout] = useState<BandLayout | undefined>(undefined);
     const [requireDigitalSignature, setRequireDigitalSignature] = useState(false);
 
     // ---- Modals ----
@@ -443,6 +449,15 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
         currentValue: string;
     } | null>(null);
     const [defaultDraftValue, setDefaultDraftValue] = useState<string>("");
+
+    // ---- Céluma 1.5 (#97): formatting defaults of a base field (page 1 + continuation band) ----
+    const [bandStyleModal, setBandStyleModal] = useState<{ key: string; label: string } | null>(null);
+
+    // ---- Céluma 1.5 (#97 refinement): live preview of the edited template ----
+    // Off by default; on wide screens it takes the list's column, on narrow ones it follows the editor.
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const screens = Grid.useBreakpoint();
+    const previewBeside = Boolean(screens.xl);
 
     // ---- Default letterhead (second post-Phase 2 remediation, UX) ----
     // Lives inside the template's standard form — a simple <Select> of
@@ -462,6 +477,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
             show_signature_section: showSignatureSection,
             require_digital_signature: showSignatureSection && requireDigitalSignature,
         },
+        ...(bandLayout === "lines" ? { band_layout: bandLayout } : {}),
     });
 
     const arraysFromTemplateJSON = (json: ReportTemplateJSON | TemplateOrderInput) => {
@@ -476,6 +492,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
         const sig = resolveSignatureMetadata(json as { signatureMetadata?: ReportTemplateJSON["signatureMetadata"] });
         setShowSignatureSection(sig.show_signature_section);
         setRequireDigitalSignature(sig.require_digital_signature);
+        setBandLayout(parseBandLayout((json as { band_layout?: unknown }).band_layout));
     };
 
     // Load list
@@ -586,6 +603,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                 // Required so Switch UI reflects persisted flags (arraysFromTemplateJSON
                 // derives toggle state exclusively from signatureMetadata).
                 signatureMetadata: storedLoose.signatureMetadata,
+                band_layout: storedLoose.band_layout,
             });
         } catch {
             message.error("Error al cargar la plantilla");
@@ -663,6 +681,29 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                 const { repeat_on_every_page: _previous, ...rest } = item.cfg as ReportBaseFieldConfig;
                 void _previous;
                 return { ...item, cfg: (checked ? { ...rest, repeat_on_every_page: true } : rest) as ReportBaseFieldConfig };
+            })
+        );
+    };
+
+    // Céluma 1.5 (#97): only the properties an administrator sets are stored; an emptied style
+    // removes its key, so a template that never used the option keeps its exact previous JSON.
+    const setBaseFieldFormat = (key: string, next: FieldFormatValue) => {
+        setBaseItems((prev) =>
+            prev.map((item) => {
+                if (item.key !== key) return item;
+                const { band_style: _band, first_page_style: _first, ...rest } = item.cfg as ReportBaseFieldConfig & {
+                    band_style?: BandStyle;
+                    first_page_style?: FirstPageStyle;
+                };
+                void _band; void _first;
+                return {
+                    ...item,
+                    cfg: {
+                        ...rest,
+                        ...(isEmptyFirstPageStyle(next.firstPage) ? {} : { first_page_style: next.firstPage }),
+                        ...(isEmptyBandStyle(next.band) ? {} : { band_style: next.band }),
+                    } as ReportBaseFieldConfig,
+                };
             })
         );
     };
@@ -908,10 +949,22 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                     {editingId ? "Editar Plantilla" : "Crear Plantilla"}
                 </span>
             }
-            style={{ ...cardStyle, marginLeft: tokens.gap * 2, maxHeight: "calc(100vh - 96px)", overflow: "hidden", display: "flex", flexDirection: "column" }}
+            style={{ ...cardStyle, marginLeft: previewOpen ? 0 : tokens.gap * 2, maxHeight: "calc(100vh - 96px)", overflow: "hidden", display: "flex", flexDirection: "column" }}
             styles={{ body: { overflowY: "auto", flex: 1 } }}
             extra={
-                <CelumaButton type="text" icon={<CloseOutlined />} onClick={closePanel} />
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <CelumaButton
+                        size="xsmall"
+                        icon={<EyeOutlined />}
+                        aria-pressed={previewOpen}
+                        type={previewOpen ? "primary" : undefined}
+                        onClick={() => setPreviewOpen((v) => !v)}
+                        data-testid="template-preview-toggle"
+                    >
+                        {previewOpen ? "Ocultar vista previa" : "Vista previa"}
+                    </CelumaButton>
+                    <CelumaButton type="text" icon={<CloseOutlined />} onClick={closePanel} aria-label="Cerrar editor" />
+                </div>
             }
         >
                 <Spin spinning={loadingDetail}>
@@ -967,6 +1020,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                             isSection={false}
                             onReorder={setBaseItems}
                             onToggleRepeat={toggleBaseRepeat}
+                            onEditFormat={(key, label) => setBandStyleModal({ key, label })}
                             onToggleVisible={toggleBaseVisible}
                             onRename={renameBaseField}
                             onChangeType={changeBaseFieldType}
@@ -975,6 +1029,28 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                                 openDefaultValueModal(key, false, label, type, value)
                             }
                         />
+
+                        {/* Céluma 1.5 (#97): one layout for the whole continuation band of new reports. */}
+                        <Panel style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: 12 }} data-testid="template-band-layout-panel">
+                            <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                                <div style={{ fontSize: 14, fontWeight: 700, color: tokens.textPrimary }}>Banda de páginas siguientes</div>
+                                <div style={{ fontSize: 12, color: tokens.textSecondary, marginTop: 2, lineHeight: 1.4 }}>
+                                    Cómo se acomodan los campos que se repiten de la página 2 en adelante: seguidos
+                                    (<b>Continuo</b>) o uno por línea, como en la primera página (<b>Por líneas</b>).
+                                </div>
+                            </div>
+                            <PillSelect<BandLayout>
+                                value={bandLayout ?? "continuous"}
+                                minWidth={150}
+                                ariaLabel="Disposición de la banda de páginas siguientes"
+                                data-testid="template-band-layout"
+                                onChange={(v) => setBandLayout(v === "lines" ? "lines" : undefined)}
+                                options={[
+                                    { value: "continuous", label: `${BAND_LAYOUT_LABELS.continuous} (predeterminado)`, selectedLabel: BAND_LAYOUT_LABELS.continuous },
+                                    { value: "lines", label: BAND_LAYOUT_LABELS.lines },
+                                ]}
+                            />
+                        </Panel>
 
                         <Divider />
 
@@ -1097,6 +1173,22 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
             </Card>
     ) : null;
 
+    // The template as edited right now (unsaved), for the live preview.
+    const liveTemplate = useMemo(
+        () => templateJSONFromArrays(),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [baseItems, sectionItems, showSignatureSection, requireDigitalSignature, bandLayout],
+    );
+    const showPreview = panelVisible && previewOpen;
+    const previewPanel = showPreview ? (
+        <Card
+            style={{ ...cardStyle, maxHeight: previewBeside ? "calc(100vh - 96px)" : undefined, overflow: "hidden", display: "flex", flexDirection: "column", ...(previewBeside ? { position: "sticky", top: 0 } : {}) }}
+            styles={{ body: { overflowY: "auto", flex: 1 } }}
+        >
+            <TemplateLivePreview template={liveTemplate} letterheadId={selectedLetterheadId} />
+        </Card>
+    ) : null;
+
     // Content
     const content = (
         <>
@@ -1113,15 +1205,41 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
                 <div
                     style={{
                         display: "grid",
-                        gridTemplateColumns: panelVisible ? "1fr 1.4fr" : "1fr",
+                        gridTemplateColumns: showPreview
+                            ? (previewBeside ? "minmax(0, 1.25fr) minmax(0, 1fr)" : "minmax(0, 1fr)")
+                            : panelVisible ? "1fr 1.4fr" : "1fr",
                         alignItems: "start",
                         gap: tokens.gap * 2,
                     }}
                 >
-                    {listPanel}
+                    {/* With the preview open the template list steps aside: the editor and its preview
+                        need the width, and the list is one click away (close the preview). */}
+                    {!showPreview && listPanel}
                     {editorPanel}
+                    {previewPanel}
                 </div>
             </div>
+
+            {(() => {
+                const cfg = baseItems.find((i) => i.key === bandStyleModal?.key)?.cfg;
+                const predefined = bandStyleModal ? PREDEFINED_BASE_KEYS.includes(bandStyleModal.key) : false;
+                const repeats = (cfg as { repeat_on_every_page?: boolean } | undefined)?.repeat_on_every_page === true;
+                return (
+                    <BandStyleDialog
+                        open={bandStyleModal !== null}
+                        fieldLabel={bandStyleModal?.label ?? ""}
+                        sampleValue={bandStyleModal ? templatePreviewSampleValue(bandStyleModal.key) : undefined}
+                        level="template"
+                        value={{ firstPage: templateFirstPageStyle(cfg), band: templateBandStyle(cfg) }}
+                        continuation={!predefined ? "not_eligible" : repeats ? "repeats" : "not_repeated"}
+                        onCancel={() => setBandStyleModal(null)}
+                        onApply={(next) => {
+                            if (bandStyleModal) setBaseFieldFormat(bandStyleModal.key, next);
+                            setBandStyleModal(null);
+                        }}
+                    />
+                );
+            })()}
 
             {/* ---- Modal: create custom base field ---- */}
             <CelumaModal

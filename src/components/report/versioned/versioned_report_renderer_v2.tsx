@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, forwardRef, useImperativeHandle, type CSSProperties } from "react";
-import type { ReportEnvelope, ReportSectionText, TemplateImageItem, TemplateOrderInput } from "../../../models/report";
-import { isSectionIncludedInReport, normalizeReportTemplateJSON, PREDEFINED_BASE_KEYS, resolveBaseFieldLabel, resolveDisplayOrder, resolveSignatureMetadata } from "../../../models/report";
+import type { ReportEnvelope, ReportSectionText, TemplateImageItem } from "../../../models/report";
+import { isSectionIncludedInReport, PREDEFINED_BASE_KEYS, resolveBaseFieldLabel, resolveSignatureMetadata } from "../../../models/report";
+import { BAND_STYLE_DEFAULTS, effectiveBandLayoutFor, effectiveFirstPageStyleFor, parseReportLayout, resolveEffectiveReportTemplate } from "../report_layout";
 import { markdownTableToHtml } from "../table_utils";
 import {
     RICH_TEXT_CONTENT_CLASS,
@@ -82,7 +83,7 @@ const HEADER_BAND_MM = 24;
 const FOOTER_BAND_MM = 16;
 const BAND_GAP_MM = 4;
 /** Font size of the repeated-fields band (Céluma 1.4, #15; see report_page_bands.ts). */
-const REPEATED_BAND_FONT_PT = 8;
+const REPEATED_BAND_FONT_PT = BAND_STYLE_DEFAULTS.size_pt;
 
 // Céluma 1.3.1 manual-validation remediation (R3, CEL-131-04): this used to
 // be a hardcoded literal, "duplicated deliberately … to keep V2 fully
@@ -394,6 +395,8 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                 fontFamily: fontFamilyCss((presentation.style.typography ?? DEFAULT_TYPOGRAPHY).font_family),
                 fontSizePt: REPEATED_BAND_FONT_PT,
                 color: "#000",
+                // #97: one layout for the whole band (report → frozen template → continuous).
+                layout: effectiveBandLayoutFor(effectValidation.snapshot.template, parseReportLayout(report.report ?? {})),
             };
             const contentData = report.report ?? { base: {}, sections: {} };
             const signatureMeta = resolveSignatureMetadata(
@@ -881,12 +884,14 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
             );
         }
 
-        const tmpl = normalizeReportTemplateJSON(
-            (snapshot.template ?? { base: {}, sections: {} }) as unknown as TemplateOrderInput,
-        );
         const contentData = report.report ?? { base: {}, sections: {} };
-
-        const { baseOrder, sectionOrder } = resolveDisplayOrder(tmpl, contentData);
+        // Céluma 1.5 (#97): the frozen template plus this report's own additions, order and
+        // repetition choices. Without a `report_layout` block this is the frozen template in the
+        // body's order, exactly as before.
+        const tmpl = resolveEffectiveReportTemplate(snapshot.template, contentData);
+        const reportLayout = parseReportLayout(contentData);
+        const baseOrder = tmpl.base_order;
+        const sectionOrder = tmpl.section_order;
 
         const orderedBaseRows = baseOrder
             .map((k) => {
@@ -906,9 +911,12 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                     // stored label is missing or blank.
                     label: resolveBaseFieldLabel(k, v),
                     value,
+                    // #97 refinement: the page-1 size (report → template → 10 pt, what every report
+                    // printed before); bold label and regular value are unchanged.
+                    sizePt: effectiveFirstPageStyleFor(k, snapshot.template, reportLayout).size_pt,
                 };
             })
-            .filter((row): row is { key: string; label: string; value: string } => row !== null);
+            .filter((row): row is { key: string; label: string; value: string; sizePt: number } => row !== null);
 
         const sections = sectionOrder
             .map((k) => {
@@ -977,8 +985,8 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                         {orderedBaseRows.length > 0 && (
                             <>
                                 <div style={{ marginBottom: 12 }}>
-                                    {orderedBaseRows.map(({ key, label, value }) => (
-                                        <p key={key} style={{ margin: "2px 0", fontSize: "10pt" }}>
+                                    {orderedBaseRows.map(({ key, label, value, sizePt }) => (
+                                        <p key={key} data-base-field={key} style={{ margin: "2px 0", fontSize: `${sizePt}pt` }}>
                                             <b>{label}:</b> {value}
                                         </p>
                                     ))}
@@ -1107,7 +1115,7 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                     </div>
                 </div>
 
-                <div ref={previewHostRef} />
+                <div ref={previewHostRef} data-report-pages="true" />
             </div>
         );
     },

@@ -11,6 +11,7 @@
  * the content width (owner correction 2026-10-30, #45; it was right-aligned before).
  */
 import { formatSignedDate } from "../signature_format";
+import type { BandLayout, ResolvedBandStyle } from "../report_layout";
 
 /** Maximum signature image area (owner-reviewed #14 design: 45 mm x 12 mm). */
 export const SIGNATURE_IMAGE_MAX_WIDTH_MM = 45;
@@ -23,12 +24,17 @@ export interface RepeatedFieldRow {
     key: string;
     label: string;
     value: string;
+    /** Céluma 1.5 (#97): present only when the field's resolved band formatting differs from the
+     *  renderer default (8 pt, bold label, regular value); absent rows are drawn exactly as before. */
+    style?: ResolvedBandStyle;
 }
 
 export interface RepeatedBandStyle {
     fontFamily: string;
     fontSizePt: number;
     color: string;
+    /** Céluma 1.5 (#97): `lines` stacks one pair per line (like page 1); absent/`continuous` = flowing. */
+    layout?: BandLayout;
 }
 
 /**
@@ -36,6 +42,12 @@ export interface RepeatedBandStyle {
  * lines, so a long patient name, several requesting physicians or many sample codes make the band
  * taller (and the body shorter) instead of being cropped. Rows carry printable values only: an empty
  * field is left out before it gets here (#44, `resolveRepeatedFieldRows`).
+ *
+ * Céluma 1.5 (#97): a row with its own formatting sets it on its own item — size for the label/value
+ * pair, `bold` for the value (the label is always bold), italic and underline for the pair — and the
+ * items of a band that mixes sizes share a baseline. The band's own 8 pt, line height and gaps are
+ * unchanged, so rows without formatting keep their exact geometry. The band is measured afterwards,
+ * so a taller or wrapped band reserves its real height on every continuation page.
  */
 export function buildRepeatedFieldsBand(rows: RepeatedFieldRow[], style: RepeatedBandStyle): HTMLElement {
     const band = document.createElement("div");
@@ -51,6 +63,16 @@ export function buildRepeatedFieldsBand(rows: RepeatedFieldRow[], style: Repeate
     band.style.fontSize = `${style.fontSizePt}pt`;
     band.style.lineHeight = "1.25";
     band.style.color = "#000";
+    const lines = style.layout === "lines";
+    if (lines) {
+        // One label/value pair per line, in display order, like the general-data rows of page 1;
+        // a long value wraps inside its own line. Same font, rule and padding as the flowing band.
+        band.dataset.bandLayout = "lines";
+        band.style.flexDirection = "column";
+        band.style.flexWrap = "nowrap";
+    } else if (rows.some((row) => row.style && row.style.size_pt !== style.fontSizePt)) {
+        band.style.alignItems = "baseline";
+    }
     rows.forEach((row) => {
         const item = document.createElement("div");
         item.dataset.repeatedField = row.key;
@@ -60,6 +82,13 @@ export function buildRepeatedFieldsBand(rows: RepeatedFieldRow[], style: Repeate
         label.textContent = `${row.label}:`;
         item.appendChild(label);
         item.appendChild(document.createTextNode(` ${row.value}`));
+        if (row.style) {
+            item.dataset.bandStyle = "custom";
+            if (row.style.size_pt !== style.fontSizePt) item.style.fontSize = `${row.style.size_pt}pt`;
+            if (row.style.bold) item.style.fontWeight = "bold";
+            if (row.style.italic) item.style.fontStyle = "italic";
+            if (row.style.underline) item.style.textDecoration = "underline";
+        }
         band.appendChild(item);
     });
     return band;
@@ -193,7 +222,12 @@ export function measureElementMm(host: HTMLElement, el: HTMLElement, widthPx: nu
     probe.style.cssText = `position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none;width:${widthPx}px;`;
     probe.appendChild(el);
     host.appendChild(probe);
-    const heightPx = el.getBoundingClientRect().height;
+    const rect = el.getBoundingClientRect();
+    // A host drawn inside a CSS transform (the template editor's scaled live preview, #97) reports a
+    // scaled rect; undo that scale so bands reserve their real height. Unscaled surfaces (report
+    // preview, local print, official PDF) have a ratio of exactly 1 and measure as before.
+    const ratio = rect.width > 0 && el.offsetWidth > 0 ? el.offsetWidth / rect.width : 1;
+    const heightPx = rect.height * (Math.abs(ratio - 1) > 0.01 ? ratio : 1);
     probe.remove();
     return Math.ceil(heightPx * pxToMm * 10) / 10;
 }

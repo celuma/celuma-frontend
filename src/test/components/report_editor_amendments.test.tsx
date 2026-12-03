@@ -394,8 +394,18 @@ describe("Every amended emission keeps its note readable internally (#48, review
         ));
     }
 
+    /**
+     * The emission row appears once the history request has answered; its toggle is then looked up by
+     * role and accessible name inside that row. Waiting with an unscoped `findByRole` instead made every
+     * poll compute the accessible name of the whole mounted editor (~130–170 ms locally, several times
+     * that on a loaded CI runner), so the default 1 s wait could expire before a single poll finished
+     * (#144 CI: "Unable to find role=button … versión 3" while the row was already rendered).
+     */
+    const emissionRow = (versionNo: number) => screen.findByTestId(`emission-${versionNo}`);
+
     async function expand(versionNo: number) {
-        const toggle = await screen.findByRole("button", { name: `Ver identificación interna de la versión ${versionNo}` });
+        const row = await emissionRow(versionNo);
+        const toggle = within(row).getByRole("button", { name: `Ver identificación interna de la versión ${versionNo}` });
         expect(toggle.getAttribute("aria-expanded")).toBe("false");
         await userEvent.click(toggle);
         expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -426,7 +436,7 @@ describe("Every amended emission keeps its note readable internally (#48, review
         expect(second.detail.textContent).not.toContain(NOTE_A);
 
         // The original emission has no amendment identification to read.
-        expect(screen.queryByRole("button", { name: "Ver identificación interna de la versión 1" })).toBeNull();
+        expect(within(await emissionRow(1)).queryByRole("button", { name: "Ver identificación interna de la versión 1" })).toBeNull();
 
         // Collapsing hides the detail; expanding again reuses what was read (signed versions never change).
         await userEvent.click(first.toggle);

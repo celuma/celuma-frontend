@@ -1,5 +1,6 @@
-import type { ReportEnvelope, TemplateOrderInput } from "../../../models/report";
-import { normalizeReportTemplateJSON, PREDEFINED_BASE_KEYS, resolveBaseFieldLabel, resolveDisplayOrder } from "../../../models/report";
+import type { ReportEnvelope } from "../../../models/report";
+import { PREDEFINED_BASE_KEYS, resolveBaseFieldLabel } from "../../../models/report";
+import { effectiveBandStyleFor, isDefaultBandStyle, parseReportLayout, resolveEffectiveReportTemplate } from "../report_layout";
 import type { RepeatedFieldRow } from "./report_page_bands";
 
 /**
@@ -18,26 +19,32 @@ export function baseFieldDisplayValue(raw: unknown): string | null {
 }
 
 /**
- * The visible PREDEFINED fields the template marks "repeat on every page" (Céluma 1.4, #15), with
+ * The visible PREDEFINED fields that repeat on every page after the first (Céluma 1.4, #15), with
  * their stored values, in the report's display order. Visibility, label and order are exactly the
  * ones the body uses; a hidden field never repeats and a custom field is never repeatable. A field
  * with no printable value is left out (#44), so a band whose values are all empty is not drawn.
+ *
+ * Céluma 1.5 (#97): the structure is the report's effective one (`resolveEffectiveReportTemplate`:
+ * frozen template + the report's own additions, order and repetition choices), and each row carries
+ * its resolved band formatting only when it differs from the renderer default, so a report with no
+ * formatting configured draws exactly the band it drew before.
  */
 export function resolveRepeatedFieldRows(report: ReportEnvelope, snapshotTemplate: unknown): RepeatedFieldRow[] {
-    const tmpl = normalizeReportTemplateJSON(
-        (snapshotTemplate ?? { base: {}, sections: {} }) as unknown as TemplateOrderInput,
-    );
     const contentData = report.report ?? { base: {}, sections: {} };
-    const { baseOrder } = resolveDisplayOrder(tmpl, contentData);
-    return baseOrder
-        .map((key) => {
+    const tmpl = resolveEffectiveReportTemplate(snapshotTemplate, contentData);
+    const layout = parseReportLayout(contentData);
+    return tmpl.base_order
+        .map((key): RepeatedFieldRow | null => {
             const field = tmpl.base[key];
             if (!field?.is_visible || !PREDEFINED_BASE_KEYS.has(key)) return null;
             if ((field as { is_custom?: boolean }).is_custom === true) return null;
             if (field.repeat_on_every_page !== true) return null;
-            const value = baseFieldDisplayValue(contentData.base[key]?.value);
+            const value = baseFieldDisplayValue(contentData.base?.[key]?.value);
             if (value === null) return null;
-            return { key, label: resolveBaseFieldLabel(key, field), value: value.trim() };
+            const { style } = effectiveBandStyleFor(key, snapshotTemplate, layout);
+            const row: RepeatedFieldRow = { key, label: resolveBaseFieldLabel(key, field), value: value.trim() };
+            if (!isDefaultBandStyle(style)) row.style = style;
+            return row;
         })
         .filter((row): row is RepeatedFieldRow => row !== null);
 }

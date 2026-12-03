@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { HolderOutlined } from "@ant-design/icons";
+import { ArrowDownOutlined, ArrowUpOutlined, HolderOutlined } from "@ant-design/icons";
 import { tokens } from "../design/tokens";
+import ActionButtonPanel from "./action_button_panel";
 
 export interface SortableItem {
     key: string;
@@ -16,6 +17,13 @@ interface Props<T extends SortableItem> {
     disabled?: boolean;
     /** Vertical gap between rows (px). Default 8. */
     gap?: number;
+    /**
+     * Céluma 1.5 (#97), opt-in keyboard reordering: when given, every row also shows "Subir" /
+     * "Bajar" buttons named after the item (`Subir ${moveLabel(item)}`). A move calls `onReorder`
+     * like a drag does, and focus stays on the moved row's control (on the opposite one when the row
+     * reaches the first or last position), so a keyboard user can keep moving the same item.
+     */
+    moveLabel?: (item: T) => string;
 }
 
 function reorder<T>(list: T[], from: number, to: number): T[] {
@@ -75,6 +83,7 @@ export default function CelumaSortableList<T extends SortableItem>({
     renderItem,
     disabled = false,
     gap = 8,
+    moveLabel,
 }: Props<T>) {
     const [draggingKey, setDraggingKey] = useState<string | null>(null);
     const [, forceRender] = useState(0);
@@ -86,6 +95,7 @@ export default function CelumaSortableList<T extends SortableItem>({
     const rafRef = useRef<number | null>(null);
 
     const itemsByKey = useMemo(() => new Map(items.map((it) => [it.key, it])), [items]);
+    const pendingMoveFocus = useRef<{ key: string; direction: "up" | "down"; to: number } | null>(null);
 
     // Always-current refs so the window-level drag handlers (created once, below)
     // never close over a stale `items`/`onReorder` from whatever render happened to
@@ -315,6 +325,30 @@ export default function CelumaSortableList<T extends SortableItem>({
         window.addEventListener("blur", handlers.blur, true);
     };
 
+    // (#97) Keyboard reordering: keep focus on the moved row's control once it re-renders.
+    useLayoutEffect(() => {
+        const pending = pendingMoveFocus.current;
+        // Wait for the render that shows the row in its new slot (the controlled `items` round trip
+        // can take one more render), or a disabled button would drop focus to the page.
+        if (!pending || sortedItems.findIndex((it) => it.key === pending.key) !== pending.to) return;
+        pendingMoveFocus.current = null;
+        const controls = rowRefs.current.get(pending.key)?.querySelector<HTMLElement>("[data-sortable-move]");
+        if (!controls) return;
+        const buttons = controls.querySelectorAll<HTMLButtonElement>("button");
+        const [up, down] = [buttons[0], buttons[1]];
+        const wanted = pending.direction === "up" ? up : down;
+        const other = pending.direction === "up" ? down : up;
+        (wanted && !wanted.disabled ? wanted : other)?.focus();
+    });
+
+    const moveByKeyboard = (key: string, direction: "up" | "down") => {
+        const from = sortedItems.findIndex((it) => it.key === key);
+        const to = direction === "up" ? from - 1 : from + 1;
+        if (from < 0 || to < 0 || to >= sortedItems.length) return;
+        pendingMoveFocus.current = { key, direction, to };
+        onReorder(reorder(sortedItems, from, to));
+    };
+
     return (
         <div style={{ display: "flex", flexDirection: "column", gap, position: "relative", width: "100%" }}>
             {sortedItems.map((item, idx) => {
@@ -377,6 +411,29 @@ export default function CelumaSortableList<T extends SortableItem>({
                             <div style={{ flex: 1, minWidth: 0, width: "100%" }}>
                                 {renderItem(item, idx)}
                             </div>
+                            {moveLabel && !disabled && (
+                                <span data-sortable-move="" style={{ flexShrink: 0, display: "inline-flex" }}>
+                                    <ActionButtonPanel
+                                        size="xsmall"
+                                        actions={[
+                                            {
+                                                icon: <ArrowUpOutlined />,
+                                                tooltip: "Subir",
+                                                ariaLabel: `Subir ${moveLabel(item)}`,
+                                                disabled: idx === 0,
+                                                onClick: () => moveByKeyboard(item.key, "up"),
+                                            },
+                                            {
+                                                icon: <ArrowDownOutlined />,
+                                                tooltip: "Bajar",
+                                                ariaLabel: `Bajar ${moveLabel(item)}`,
+                                                disabled: idx === sortedItems.length - 1,
+                                                onClick: () => moveByKeyboard(item.key, "down"),
+                                            },
+                                        ]}
+                                    />
+                                </span>
+                            )}
                         </div>
                     </div>
                 );
