@@ -305,7 +305,7 @@ describe("#97 refinement — page-1 size and «Igual que la primera página»", 
         });
         expect(summarizeFieldFormat({ size_pt: 12 }, { match_first_page: true }))
             .toBe("primera página 12 pt; páginas siguientes igual que la primera página");
-        expect(summarizeFieldFormat({}, { match_first_page: false, size_pt: 9 })).toBe("páginas siguientes formato propio · 9 pt");
+        expect(summarizeFieldFormat({}, { match_first_page: false, size_pt: 9 })).toBe("páginas siguientes compacta · 9 pt");
     });
 
     it("a report without any setting keeps the compact band and 10 pt rows (legacy parity)", () => {

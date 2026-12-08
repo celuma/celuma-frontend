@@ -505,7 +505,7 @@ export function summarizeBandStyle(style: BandStyle | null | undefined): string 
     if (isEmptyBandStyle(style)) return null;
     if (style?.match_first_page === true) return "igual que la primera página";
     const parts: string[] = [];
-    if (style?.match_first_page === false) parts.push("formato propio");
+    if (style?.match_first_page === false) parts.push("compacta");
     if (style?.size_pt !== undefined) parts.push(`${style.size_pt} pt`);
     for (const prop of ["bold", "italic", "underline"] as const) {
         const v = style?.[prop];
@@ -525,4 +525,12 @@ export function summarizeFieldFormat(firstPage: FirstPageStyle | null | undefine
     const bandSummary = summarizeBandStyle(band);
     if (bandSummary) parts.push(`páginas siguientes ${bandSummary}`);
     return parts.length ? parts.join("; ") : null;
+}
+
+/** Whether two stored styles (band or page 1) hold the same properties and values, in any key order. */
+export function sameStoredStyle(a: BandStyle | FirstPageStyle | null | undefined, b: BandStyle | FirstPageStyle | null | undefined): boolean {
+    const ra = (a ?? {}) as Record<string, unknown>;
+    const rb = (b ?? {}) as Record<string, unknown>;
+    const keys = new Set([...Object.keys(ra), ...Object.keys(rb)].filter((k) => ra[k] !== undefined || rb[k] !== undefined));
+    return [...keys].every((k) => ra[k] === rb[k]);
 }

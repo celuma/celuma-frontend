@@ -250,15 +250,17 @@ describe("#97 — structure panel", () => {
         await pick(within(panel()).getByTestId("structure-repeat-patient"), "Solo página 1");
         await pick(within(panel()).getByTestId("structure-repeat-patient"), "Según plantilla: página 1 y siguientes");
 
-        // Formatting of the patient: page 1 and the band; the inherited values name the template.
+        // Formatting of the patient: the controls show the effective values; only built-in defaults
+        // are marked as such, the template's 9 pt is shown plainly (#111).
         fireEvent.click(namedButton(panel(), "Formato de Paciente"));
         const firstSize = await screen.findByTestId("first-page-size_pt");
-        expect(firstSize.textContent).toContain("Heredado: 10 pt (predeterminado)");
+        expect(firstSize.textContent).toContain("10 pt (predeterminado)");
+        expect(firstSize.textContent).not.toContain("Heredado");
         await pick(firstSize, "12 pt");
         expect(screen.getByTestId("first-page-preview").getAttribute("style")).toContain("font-size: 12pt");
-        expect(screen.getByTestId("band-style-mode").textContent).toContain("Heredado: formato propio");
+        expect(screen.getByTestId("band-style-mode").textContent).toContain("Compacta (predeterminada)");
         const sizeSelect = screen.getByTestId("band-style-size_pt");
-        expect(sizeSelect.textContent).toContain("Heredado: 9 pt (plantilla)");
+        expect(sizeSelect.textContent).toBe("Tamaño9 pt");
         await pick(sizeSelect, "11 pt");
         await pick(screen.getByTestId("band-style-bold"), "Sí");
         fireEvent.click(screen.getByTestId("band-style-apply"));
@@ -340,7 +342,8 @@ describe("#97 — structure panel", () => {
         fireEvent.click(namedButton(panel(), "Formato de Paciente: primera página 14 pt; páginas siguientes subrayado"));
         expect((await screen.findByTestId("first-page-size_pt")).textContent).toContain("14 pt");
         fireEvent.click(screen.getByTestId("band-style-reset"));
-        expect(screen.getByTestId("first-page-size_pt").textContent).toContain("Heredado: 10 pt");
+        expect(screen.getByTestId("first-page-size_pt").textContent).toContain("10 pt (predeterminado)");
+        expect(screen.getByTestId("band-style-underline").textContent).toContain("No (predeterminado)");
         fireEvent.click(screen.getByTestId("band-style-apply"));
         await waitFor(() => expect(namedButton(panel(), "Formato de Paciente")).toBeTruthy());
         await pick(within(panel()).getByTestId("structure-repeat-order_code"), "Según plantilla: solo página 1");
@@ -366,6 +369,131 @@ describe("#97 — structure panel", () => {
         expect((sent.rendering_snapshot as { template: Record<string, unknown> }).template.band_layout).toBe("lines");
 
         await pick(within(panel()).getByTestId("structure-band-layout"), "Según plantilla: Por líneas");
+        vi.mocked(reportService.saveReportVersion).mockClear();
+        sent = await save();
+        expect(sent.report_layout).toBeUndefined();
+    });
+
+    // ---- #111: simplified typography controls ----
+
+    const FROZEN_MATCH = {
+        ...FROZEN,
+        base: { ...FROZEN.base, patient: { ...FROZEN.base.patient, band_style: { match_first_page: true }, first_page_style: { size_pt: 12 } } },
+    };
+    const matchBody = (extra: Record<string, unknown> = {}) =>
+        body({ rendering_snapshot: { schema_version: 2, template: FROZEN_MATCH, presentation: PRESENTATION }, ...extra });
+
+    it("#111 explicit Compacta wins over a template that follows page 1, and survives save/reopen", async () => {
+        await open(matchBody());
+        expand();
+        fireEvent.click(namedButton(panel(), "Formato de Paciente"));
+        const mode = await screen.findByTestId("band-style-mode");
+        // The effective inherited choice is shown, with the template's page-1 size, not marked as default.
+        expect(mode.textContent).toBe("TipografíaIgual que la primera página");
+        expect(screen.getByTestId("first-page-size_pt").textContent).toBe("Tamaño12 pt");
+        expect(screen.queryByTestId("band-style-size_pt")).toBeNull();
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 12pt");
+        await pick(mode, "Compacta (predeterminada)");
+        expect(screen.getByTestId("band-style-size_pt").textContent).toBe("Tamaño8 pt (predeterminado)");
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 8pt");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        await waitFor(() => expect(namedButton(panel(), "Formato de Paciente: páginas siguientes compacta")).toBeTruthy());
+        const sent = await save();
+        expect(sent.report_layout).toEqual({ version: 1, band_style: { patient: { match_first_page: false } } });
+        expect((sent.rendering_snapshot as { template: unknown }).template).toEqual(FROZEN_MATCH);
+    });
+
+    it("#111 reopening the explicit Compacta shows it; a no-op apply keeps it; reset returns to the template", async () => {
+        const saved = matchBody({ report_layout: { version: 1, band_style: { patient: { match_first_page: false } } } });
+        await open(saved);
+        expand();
+        fireEvent.click(namedButton(panel(), "Formato de Paciente: páginas siguientes compacta"));
+        expect((await screen.findByTestId("band-style-mode")).textContent).toBe("TipografíaCompacta (predeterminada)");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        let sent = await save();
+        expect(sent.report_layout).toEqual({ version: 1, band_style: { patient: { match_first_page: false } } });
+
+        fireEvent.click(namedButton(panel(), "Formato de Paciente: páginas siguientes compacta"));
+        fireEvent.click(await screen.findByTestId("band-style-reset"));
+        expect(screen.getByTestId("band-style-mode").textContent).toBe("TipografíaIgual que la primera página");
+        expect(screen.getByTestId("first-page-size_pt").textContent).toBe("Tamaño12 pt");
+        expect(screen.getByTestId("band-style-reset").closest("button")?.disabled).toBe(true);
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        await waitFor(() => expect(namedButton(panel(), "Formato de Paciente")).toBeTruthy());
+        vi.mocked(reportService.saveReportVersion).mockClear();
+        sent = await save();
+        expect(sent.report_layout).toBeUndefined();
+    });
+
+    it("#111 opening and applying without edits keeps inheritance and explicit values untouched", async () => {
+        // Explicit values equal to what the template gives, next to a field that only inherits.
+        const layout = {
+            version: 1,
+            band_style: { patient: { size_pt: 9, match_first_page: false } },
+            first_page_style: { patient: { size_pt: 10 } },
+        };
+        await open(body({ report_layout: layout }));
+        expand();
+        fireEvent.click(namedButton(panel(), "Formato de Paciente: primera página 10 pt; páginas siguientes compacta · 9 pt"));
+        expect((await screen.findByTestId("band-style-size_pt")).textContent).toBe("Tamaño9 pt");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        fireEvent.click(namedButton(panel(), "Formato de Código de orden"));
+        await waitFor(() => expect(screen.getByRole("dialog", { name: "Formato de Código de orden" })).toBeTruthy());
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        await waitFor(() => expect(namedButton(panel(), "Formato de Código de orden")).toBeTruthy());
+        // Nothing changed, so nothing is pending.
+        expect(document.body.textContent).not.toContain("Cambios sin guardar");
+        const sent = await save();
+        expect(sent.report_layout).toEqual(layout);
+    });
+
+    it("#111 «Igual que la primera página» hides the compact controls and follows a page-1 override", async () => {
+        await open();
+        expand();
+        fireEvent.click(namedButton(panel(), "Formato de Paciente"));
+        await pick(await screen.findByTestId("band-style-mode"), "Igual que la primera página");
+        for (const prop of ["size_pt", "bold", "italic", "underline"]) expect(screen.queryByTestId(`band-style-${prop}`)).toBeNull();
+        await pick(screen.getByTestId("first-page-size_pt"), "14 pt");
+        expect(screen.getByTestId("band-style-follows").textContent).toContain("14 pt");
+        expect(screen.getByTestId("band-style-preview").getAttribute("style")).toContain("font-size: 14pt");
+        // Back to Compacta: the template's own 9 pt band again, now an explicit choice of this report.
+        await pick(screen.getByTestId("band-style-mode"), "Compacta (predeterminada)");
+        expect(screen.getByTestId("band-style-size_pt").textContent).toBe("Tamaño9 pt");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        await waitFor(() => expect(namedButton(panel(), "Formato de Paciente: primera página 14 pt; páginas siguientes compacta")).toBeTruthy());
+        const sent = await save();
+        expect(sent.report_layout).toEqual({
+            version: 1,
+            band_style: { patient: { match_first_page: false } },
+            first_page_style: { patient: { size_pt: 14 } },
+        });
+    });
+
+    it("#111 a value changed back to the template's is stored explicitly; reset restores inheritance", async () => {
+        await open();
+        expand();
+        fireEvent.click(namedButton(panel(), "Formato de Paciente"));
+        const size = await screen.findByTestId("band-style-size_pt");
+        await pick(size, "12 pt");
+        await pick(size, "9 pt");
+        await pick(screen.getByTestId("first-page-size_pt"), "12 pt");
+        await pick(screen.getByTestId("first-page-size_pt"), "10 pt (predeterminado)");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        const explicitName = "Formato de Paciente: primera página 10 pt; páginas siguientes 9 pt";
+        await waitFor(() => expect(namedButton(panel(), explicitName)).toBeTruthy());
+        let sent = await save();
+        expect(sent.report_layout).toEqual({
+            version: 1,
+            band_style: { patient: { size_pt: 9 } },
+            first_page_style: { patient: { size_pt: 10 } },
+        });
+
+        fireEvent.click(namedButton(panel(), explicitName));
+        fireEvent.click(await screen.findByTestId("band-style-reset"));
+        expect(screen.getByTestId("band-style-size_pt").textContent).toBe("Tamaño9 pt");
+        expect(screen.getByTestId("first-page-size_pt").textContent).toBe("Tamaño10 pt (predeterminado)");
+        fireEvent.click(screen.getByTestId("band-style-apply"));
+        await waitFor(() => expect(namedButton(panel(), "Formato de Paciente")).toBeTruthy());
         vi.mocked(reportService.saveReportVersion).mockClear();
         sent = await save();
         expect(sent.report_layout).toBeUndefined();
