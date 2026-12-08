@@ -29,6 +29,7 @@ import {
     isEmptyBandStyle,
     isEmptyFirstPageStyle,
     summarizeFieldFormat,
+    sameStoredStyle,
     templateBandStyle,
     templateFirstPageStyle,
     BAND_LAYOUT_LABELS,
@@ -691,6 +692,11 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
         setBaseItems((prev) =>
             prev.map((item) => {
                 if (item.key !== key) return item;
+                // #111: applying the dialog without changes keeps the field's JSON exactly as it was.
+                if (
+                    sameStoredStyle(next.band, templateBandStyle(item.cfg))
+                    && sameStoredStyle(next.firstPage, templateFirstPageStyle(item.cfg))
+                ) return item;
                 const { band_style: _band, first_page_style: _first, ...rest } = item.cfg as ReportBaseFieldConfig & {
                     band_style?: BandStyle;
                     first_page_style?: FirstPageStyle;

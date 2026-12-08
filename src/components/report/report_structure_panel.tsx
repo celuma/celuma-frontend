@@ -231,7 +231,7 @@ export default function ReportStructurePanel(props: ReportStructurePanelProps) {
                         icon: <FontSizeOutlined />,
                         label: "Formato",
                         tooltip: summary
-                            ? `Formato propio de este reporte: ${summary}`
+                            ? `Formato de este reporte: ${summary}`
                             : "Tamaño en la primera página y formato en páginas siguientes",
                         ariaLabel: `Formato de ${row.label}${summary ? `: ${summary}` : ""}`,
                         active: customized,

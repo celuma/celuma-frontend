@@ -137,6 +137,7 @@ import {
     serializeReportLayout,
     templateBandStyle,
     templateFirstPageStyle,
+    sameStoredStyle,
     templateBandLayout,
     resolveBandLayout,
     type AddedBaseFieldType,
@@ -959,6 +960,11 @@ const ReportEditor: React.FC = () => {
         }));
     };
     const handleApplyFormat = (key: string, next: FieldFormatValue) => {
+        // #111: applying the dialog without changes keeps the report untouched (and not "edited").
+        if (
+            sameStoredStyle(next.band, reportLayout.band_style[key] ?? {})
+            && sameStoredStyle(next.firstPage, reportLayout.first_page_style[key] ?? {})
+        ) return;
         updateLayout((prev) => ({
             ...prev,
             band_style: isEmptyBandStyle(next.band) ? withoutKey(prev.band_style, key) : { ...prev.band_style, [key]: next.band },
