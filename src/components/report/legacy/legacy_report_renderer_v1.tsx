@@ -1,7 +1,8 @@
-import { useEffect, useRef, forwardRef, useImperativeHandle, type CSSProperties } from "react";
+import { useEffect, useRef, useState, forwardRef, useImperativeHandle, type CSSProperties } from "react";
 import type { ReportEnvelope, ReportSectionText, TemplateImageItem } from "../../../models/report";
 import { normalizeReportTemplateJSON, PREDEFINED_BASE_KEYS, resolveBaseFieldLabel, resolveDisplayOrder, resolveSignatureMetadata } from "../../../models/report";
 import { markdownTableToHtml } from "../table_utils";
+import { isNotRendered, whenRendered } from "../when_rendered";
 import {
     RICH_TEXT_CONTENT_CLASS,
     RICH_TEXT_CONTENT_CSS,
@@ -75,12 +76,17 @@ const LegacyReportRendererV1 = forwardRef<LegacyReportRendererV1Ref, LegacyRepor
         },
     }), []);
 
+    // #135: bumped when a preview that was hidden while due for pagination is shown again.
+    const [shownVersion, setShownVersion] = useState(0);
+
     useEffect(() => {
         const host = previewHostRef.current;
         const sourceInDOM = hiddenSourceRef.current?.querySelector("#reporte-content") as HTMLElement | null;
         if (!host || !sourceInDOM) return;
 
         host.innerHTML = "";
+        // #135: never paginate without layout; wait until the preview is shown.
+        if (isNotRendered(host)) return whenRendered(host, () => setShownVersion((v) => v + 1));
 
         const contentWpx = Math.round((PAGE_W_MM - MARGIN_L_MM - MARGIN_R_MM) / PX_TO_MM);
         const contentHpx = Math.round((PAGE_H_MM - HEADER_H_MM - FOOTER_H_MM) / PX_TO_MM);
@@ -227,7 +233,7 @@ const LegacyReportRendererV1 = forwardRef<LegacyReportRendererV1Ref, LegacyRepor
                 }
             });
         });
-    }, [report, signerLookup]);
+    }, [report, signerLookup, shownVersion]);
 
     // ---------------------------------------------------------------------------
     // Build content from new ReportTemplateJSON structure

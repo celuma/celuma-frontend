@@ -8,6 +8,7 @@ import {
     RICH_TEXT_CONTENT_CSS,
     normalizeRichTextForRender,
 } from "../rich_text_render";
+import { isNotRendered, whenRendered } from "../when_rendered";
 import { RICH_TEXT_BASE_SIZE_PT, RICH_TEXT_DEFAULT_LINE_HEIGHT, RICH_TEXT_FORMAT_CSS } from "../rich_text_formats";
 import {
     FORMULA_CLASS,
@@ -303,6 +304,8 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
         // FAILURE, never a silently clipped page. The page host also carries `data-layout-error` so the
         // official render route refuses readiness (see internal_report_render.tsx).
         const [overflowedUnits, setOverflowedUnits] = useState(0);
+        // #135: bumped when a preview that was hidden while due for pagination is shown again.
+        const [shownVersion, setShownVersion] = useState(0);
         // Céluma 1.5 (#95): formulas are measured with KaTeX's fonts, which the browser loads
         // lazily. A report holding a formula installs the stylesheet, loads the fonts and is
         // paginated again once they are ready, so page breaks use the real glyph metrics.
@@ -342,6 +345,8 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
             host.innerHTML = "";
             delete host.dataset.layoutError;
             setOverflowedUnits(0);
+            // #135: never paginate without layout; wait until the preview is shown.
+            if (isNotRendered(host)) return whenRendered(host, () => setShownVersion((v) => v + 1));
             // Recomputed here (not taken from the outer `validation` const)
             // so this effect's dependency array can stay [report,
             // signerLookup] — same stability as LegacyReportRendererV1 —
@@ -825,7 +830,7 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                 formulaStyle.textContent = FORMULA_CSS;
                 p.appendChild(formulaStyle);
             });
-        }, [report, signerLookup, formulaFontsVersion]);
+        }, [report, signerLookup, formulaFontsVersion, shownVersion]);
 
         if (!validation.valid) {
             return (
