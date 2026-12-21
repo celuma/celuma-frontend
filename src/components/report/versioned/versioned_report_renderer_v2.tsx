@@ -24,7 +24,7 @@ import type { ReportPresentationSnapshotV2, ReportTypographyConfig } from "./ver
 import type { PageLayout } from "./page_layout";
 import { extractRenderingSnapshot } from "./report_snapshot_validation";
 import { resolvePageComposition, resolvePageLayout } from "./page_layout";
-import { ATOMIC_ATTR, KEEP_WITH_NEXT_ATTR, SEPARATOR_ATTR, paginateSource } from "./report_pagination";
+import { ATOMIC_ATTR, KEEP_TOGETHER_ATTR, KEEP_WITH_NEXT_ATTR, SEPARATOR_ATTR, paginateSource } from "./report_pagination";
 import {
     buildCompactSignature,
     buildRepeatedFieldsBand,
@@ -1036,7 +1036,7 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                                     rows[rows.length - 1].push({ img, idx });
                                 });
                                 return (
-                                    <div key={key} {...{ [FIGURE_SECTION_ATTR]: "true" }} style={{ marginBottom: 14 }}>
+                                    <div key={key} {...{ [FIGURE_SECTION_ATTR]: "true", [KEEP_TOGETHER_ATTR]: "true" }} style={{ marginBottom: 14 }}>
                                         <hr {...{ [KEEP_WITH_NEXT_ATTR]: "true", [SEPARATOR_ATTR]: "true" }} style={{ border: "none", borderTop: "1px solid #ccc", margin: "12px 0" }} />
                                         {sectionHeader}
                                         {rows.map((row, rowIdx) => (

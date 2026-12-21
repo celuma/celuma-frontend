@@ -14,7 +14,7 @@ import {
     resolvePageComposition,
     resolvePageLayout,
 } from "../../../components/report/versioned/page_layout";
-import { ATOMIC_ATTR, KEEP_WITH_NEXT_ATTR, SEPARATOR_ATTR, TEXT_CONTINUES_ATTR, paginateSource } from "../../../components/report/versioned/report_pagination";
+import { ATOMIC_ATTR, KEEP_TOGETHER_ATTR, KEEP_WITH_NEXT_ATTR, SEPARATOR_ATTR, TEXT_CONTINUES_ATTR, paginateSource } from "../../../components/report/versioned/report_pagination";
 import {
     SIGNATURE_BLOCK_WIDTH_MM,
     SIGNATURE_IMAGE_MAX_HEIGHT_MM,
@@ -239,7 +239,7 @@ describe("paginateSource", () => {
         // The figure section opens with a rule (2) and a title (5) before three rows (10 each): 37 with the
         // rule. It does not fit after the text, so it moves whole to a fresh page, which it now opens
         // without the rule, exactly as when the same section has to be split (previous test).
-        const section = `<div data-h="0"><hr ${KEEP_WITH_NEXT_ATTR}="true" ${SEPARATOR_ATTR}="true" data-h="2"/>`
+        const section = `<div ${KEEP_TOGETHER_ATTR}="true" data-h="0"><hr ${KEEP_WITH_NEXT_ATTR}="true" ${SEPARATOR_ATTR}="true" data-h="2"/>`
             + `<h3 ${KEEP_WITH_NEXT_ATTR}="true" data-h="5">Imágenes</h3>${row(1, 2, 3)}${row(4, 5, 6)}${row(7, 8, 9)}</div>`;
         const nine = "ImágenesFigura 1Figura 2Figura 3Figura 4Figura 5Figura 6Figura 7Figura 8Figura 9";
         const fresh = paginate(`<p data-h="20">texto</p>${section}`, 40);
@@ -255,15 +255,36 @@ describe("paginateSource", () => {
         expect(together.pages[0].querySelector("hr")).not.toBeNull();
     });
 
-    it("paginates exactly like the previous loop while no block exceeds a page: whole blocks move together", () => {
-        // 25 + 25 + 25 with capacity 60: the third block does not fit the remaining 10, so the WHOLE block
-        // (a section with several children) starts page 2 rather than being split across the break.
-        const section = `<div data-h="0"><h3 data-h="5">T</h3><p data-h="10">a</p><p data-h="10">b</p></div>`;
-        const { pages } = paginate(section + section + section, 60);
-        expect(pages.length).toBe(2);
-        expect(pages[0].querySelectorAll("h3").length).toBe(2);
-        expect(pages[1].querySelectorAll("h3").length).toBe(1);
-        expect(pages[1].textContent).toBe("Tab");
+    it("flows a section into the room left instead of moving it whole to the next page (#135)", () => {
+        // 100 of 300 used; the section (title + three 100-character paragraphs) does not fit the 200 left.
+        const text = (c: string) => `${c.repeat(9)} `.repeat(10);
+        const section = `<div data-h="0"><h3 data-h="20">T</h3><div>`
+            + ["a", "b", "c"].map((c) => `<p data-cpc="1">${text(c)}</p>`).join("") + `</div></div>`;
+        const { pages, result } = paginate(`<p data-h="100">intro</p>${section}`, 300);
+        expect(result.overflowedUnits).toBe(0);
+        expect(pages).toHaveLength(2);
+        // Title, the first paragraph and the start of the second stay on page 1: 100 + 20 + 100 + 80.
+        expect(heightOf(pages[0])).toBe(300);
+        expect(pages[1].textContent).toBe(`${"b".repeat(9)} `.repeat(2) + text("c"));
+        expect(pages[1].querySelector("h3")).toBeNull();
+        expect(pages[0].querySelectorAll("p")[2].hasAttribute(TEXT_CONTINUES_ATTR)).toBe(true);
+    });
+
+    it("never leaves a heading or a table head alone at the bottom of a page", () => {
+        const html = `<p data-h="20">intro</p><div><h3 data-h="5">Título</h3><p data-h="12">texto</p></div>`
+            + `<table><thead data-h="5"><tr><td>Cab</td></tr></thead><tbody><tr data-h="12"><td>fila</td></tr></tbody></table>`;
+        const { pages } = paginate(html, 30);
+        expect(pages.map((p) => p.textContent)).toEqual(["intro", "Títulotexto", "Cabfila"]);
+    });
+
+    it("keeps counting a list whose item continues on the next page", () => {
+        const words = Array.from({ length: 30 }, (_, i) => `w${i}`).join(" ");
+        const { pages } = paginate(`<ol><li data-cpc="1">a ${words}</li><li data-cpc="1">b ${words}</li></ol>`, 150);
+        const lists = pages.flatMap((p) => Array.from(p.querySelectorAll("ol")));
+        expect(lists).toHaveLength(2);
+        // The second item's first half keeps number 2; its hidden-marker remainder does not take a new one.
+        expect(lists[1].getAttribute("start")).toBe("2");
+        expect(lists[1].querySelector("li")!.style.listStyleType).toBe("none");
     });
 
     it("a block taller than a page begins on the page that still has room instead of leaving it blank", () => {
