@@ -229,14 +229,7 @@ test.describe("three rows of figures at 5 mm margins (#19)", () => {
                     extraBase: { sample_codes: "CU011026, CU021026, CU031026", expediente: "SYN-001" },
                 }, "&clearOffsets=1");
                 expectCoherentPages(pages, { figures, signature: true, repeated: true });
-                if (figures === 9) {
-                    // The complete section (including its heading) fits together on a fresh page.
-                    const imagePages = pages.filter((g) => g.figures.length > 0);
-                    expect(imagePages).toHaveLength(1);
-                    expect(imagePages[0].figures).toHaveLength(9);
-                    expect(imagePages[0].bodyText).toContain("Imágenes");
-                }
-                if (figures === 20) expect(pages.some((g) => g.figures.length === 9)).toBe(true);
+                expectRowsFlow(pages, figures);
             });
         }
     }
@@ -739,20 +732,11 @@ function nineFigureScenario(lines: number, overrides: CompositionScenario = {}):
     };
 }
 
-/** All nine figures on one page, as three rows of three in stored order, with the section heading. */
-function expectNineOnOnePage(pages: PageGeometry[]) {
-    const imagePages = pages.filter((g) => g.figures.length > 0);
-    expect(imagePages, "pages holding figures").toHaveLength(1);
-    const g = imagePages[0];
-    expect(g.bodyText).toContain("Imágenes");
-    expect(g.figureFit).toBe("page");
-    const rows = [...new Set(g.figures.map((f) => Math.round(f.rect.top)))];
-    const cols = [...new Set(g.figures.map((f) => Math.round(f.rect.left)))];
-    expect(rows, "three rows").toHaveLength(3);
-    expect(cols, "three columns").toHaveLength(3);
-    const reading = [...g.figures].sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left).map((f) => f.n);
-    expect(reading).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    return g;
+/** #135: rows fill the room left and carry over; a row of three is never divided. */
+function expectRowsFlow(pages: PageGeometry[], figures: number) {
+    const perPage = pages.map((g) => g.figures.length).filter((n) => n > 0);
+    expect(perPage.reduce((a, b) => a + b, 0)).toBe(figures);
+    perPage.slice(0, -1).forEach((n) => expect(n % 3).toBe(0));
 }
 
 /** Legibility and identity: contained (never cropped or stretched), readable size, caption kept. */
@@ -784,7 +768,7 @@ function geometryRecord(pages: PageGeometry[]) {
     }));
 }
 
-test.describe("#49 — nine figures fit 3 x 3 on one page at 5 mm margins with 0 to 3 repeated lines", () => {
+test.describe("#49 / #135 — nine figures at 5 mm margins with 0 to 3 repeated lines", () => {
     for (const lines of [0, 1, 2, 3]) {
         for (const signature of ["signed", "unsigned"] as const) {
             test(`${lines} repeated line(s), ${signature} signature, 25-character captions, mixed aspect ratios`, async ({ page }) => {
@@ -792,8 +776,9 @@ test.describe("#49 — nine figures fit 3 x 3 on one page at 5 mm margins with 0
                 const pages = await loadComposition(page, scenario, "&clearOffsets=1");
                 pages.slice(1).forEach((g) => expect(g.repeatedLines, "rendered band lines").toBe(lines));
                 expectCoherentPages(pages, { figures: 9, signature: true, repeated: lines > 0 });
-                const g = expectNineOnOnePage(pages);
-                expectReadableFigures(g);
+                expectRowsFlow(pages, 9);
+                pages.filter((p) => p.figures.length > 0).forEach(expectReadableFigures);
+                const g = pages[0];
                 // The centered signature (#45) and the omission policy (#44) are part of this layout.
                 expect(Math.abs((g.signatureBlock!.left - g.body.left) - (g.body.right - g.signatureBlock!.right))).toBeLessThanOrEqual(1);
                 expect(pages[0].bodyText).not.toMatch(/Tipo de estudio|Edad:|Sin especificar/);
@@ -804,11 +789,8 @@ test.describe("#49 — nine figures fit 3 x 3 on one page at 5 mm margins with 0
                 expect(official.ready).toBe("true");
                 expect(official.figuresPerPage).toEqual(pages.map((p) => p.figures.length));
                 expect(official.pdfTexts).toHaveLength(pages.length);
-                const pdfImagePages = official.pdfTexts.filter((t) => /Figura \d+\./.test(t));
-                expect(pdfImagePages).toHaveLength(1);
-                const order = [...pdfImagePages[0].matchAll(/Figura (\d+)\./g)].map((m) => Number(m[1]));
+                const order = [...official.pdfTexts.join(" ").matchAll(/Figura (\d+)\./g)].map((m) => Number(m[1]));
                 expect(order).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-                expect(pdfImagePages[0]).toContain("Imágenes");
             });
         }
     }
@@ -833,7 +815,7 @@ test.describe("#49 — nine figures fit 3 x 3 on one page at 5 mm margins with 0
         const boundary = await at(lo);
         expect(boundary.lines).toBe(3);
         expectCoherentPages(boundary.pages, { figures: 9, signature: true, repeated: true });
-        expectReadableFigures(expectNineOnOnePage(boundary.pages));
+        expectRowsFlow(boundary.pages, 9);
         const beyond = await at(lo + 1);
         expect(beyond.lines).toBe(4);
         expectCoherentPages(beyond.pages, { figures: 9, signature: true, repeated: true });
@@ -852,11 +834,7 @@ test.describe("#49 — nine figures fit 3 x 3 on one page at 5 mm margins with 0
             const pages = await loadComposition(page, scenario, "&clearOffsets=1");
             expect(pages[1].repeatedLines).toBeGreaterThan(3);
             expectCoherentPages(pages, { figures: 9, signature: true, repeated: true });
-            const fit = pages.find((g) => g.figureFit)!.figureFit;
-            const imagePages = pages.filter((g) => g.figures.length > 0);
-            // Either a measured 3 x 3 fit, or rows of three flowing to another page: never a clipped row.
-            if (fit === "page") expect(imagePages.map((g) => g.figures.length)).toEqual([9]);
-            else expect(imagePages.every((g) => g.figures.length % 3 === 0 || g === imagePages[imagePages.length - 1])).toBe(true);
+            expectRowsFlow(pages, 9);
             recordEvidence(`49-beyond-three-lines-${bandCodes}`, geometryRecord(pages));
             const official = await officialOutput(page, scenario, "&clearOffsets=1");
             expect(official.ready).toBe("true");
@@ -865,14 +843,11 @@ test.describe("#49 — nine figures fit 3 x 3 on one page at 5 mm margins with 0
     }
 
     for (const figures of [10, 12, 20]) {
-        test(`${figures} figures with three repeated lines: full image pages hold 3 x 3, the rest flows`, async ({ page }) => {
+        test(`${figures} figures with three repeated lines: rows flow across pages`, async ({ page }) => {
             const scenario = nineFigureScenario(3, { figures });
             const pages = await loadComposition(page, scenario, "&clearOffsets=1");
             expectCoherentPages(pages, { figures, signature: true, repeated: true });
-            const perPage = pages.map((g) => g.figures.length).filter((n) => n > 0);
-            expect(perPage[0]).toBe(9);
-            expect(perPage.reduce((a, b) => a + b, 0)).toBe(figures);
-            perPage.slice(0, -1).forEach((n) => expect(n).toBe(9));
+            expectRowsFlow(pages, figures);
             const official = await officialOutput(page, scenario, "&clearOffsets=1");
             expect(official.ready).toBe("true");
             expect(official.figuresPerPage).toEqual(pages.map((p) => p.figures.length));

@@ -140,7 +140,7 @@ describe("#95 — rendering stored formulas", () => {
             const words = (Array.from(p.childNodes).filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").match(/\S+/g) ?? []).length;
             return words + p.querySelectorAll(`span.${FORMULA_CLASS}`).length <= 3;
         };
-        paginateSource(root, { newPage, fits, discardLastPage: () => bodies.pop() });
+        paginateSource(root, { newPage, fits });
         const pieces = bodies.flatMap((b) => Array.from(b.querySelectorAll(`span.${FORMULA_CLASS}`)));
         expect(pieces).toHaveLength(1);
         expect(pieces[0].getAttribute("data-value")).toBe("a+b");

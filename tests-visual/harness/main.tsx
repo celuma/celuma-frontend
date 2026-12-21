@@ -19,6 +19,7 @@ import { NotificationHarness } from "./notification_scenarios";
 import { NotificationPreferenceHarness } from "./notification_preference_scenarios";
 import { UsageHarness } from "./usage_scenarios";
 import { RecordCardHarness } from "./record_card_scenarios";
+import { PreviewTabsHarness } from "./preview_tabs";
 
 /**
  * Isolated visual-regression harness (Céluma 1.3 Phase 2, Block A / Story
@@ -240,6 +241,11 @@ function InternalRenderHarness({ fixtureKey }: { fixtureKey: string }) {
 function Root() {
     const params = new URLSearchParams(window.location.search);
     const fixtureKey = params.get("fixture") ?? "";
+    // #135: `?preview_tabs=1&composition=...`
+    if (params.get("preview_tabs") === "1") {
+        const report = compositionFixture(params) ?? allFixtures[fixtureKey];
+        return <PreviewTabsHarness report={report} />;
+    }
     if (params.get("internal_render") === "1") {
         return <InternalRenderHarness fixtureKey={fixtureKey} />;
     }
