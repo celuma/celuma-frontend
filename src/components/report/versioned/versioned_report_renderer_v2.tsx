@@ -24,7 +24,7 @@ import type { ReportPresentationSnapshotV2, ReportTypographyConfig } from "./ver
 import type { PageLayout } from "./page_layout";
 import { extractRenderingSnapshot } from "./report_snapshot_validation";
 import { resolvePageComposition, resolvePageLayout } from "./page_layout";
-import { ATOMIC_ATTR, KEEP_TOGETHER_ATTR, KEEP_WITH_NEXT_ATTR, SEPARATOR_ATTR, paginateSource } from "./report_pagination";
+import { ATOMIC_ATTR, KEEP_WITH_NEXT_ATTR, SEPARATOR_ATTR, paginateSource } from "./report_pagination";
 import {
     buildCompactSignature,
     buildRepeatedFieldsBand,
@@ -138,6 +138,27 @@ function buildDividerElement(divider: DividerLike, primaryColor: string, edge: "
         wrapper.appendChild(line2);
     }
     return wrapper;
+}
+
+/** Text lines of a laid-out element: its rectangles grouped by vertical overlap. */
+function countLines(el: HTMLElement): number {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    if (typeof range.getClientRects !== "function") return 0;
+    const rects = Array.from(range.getClientRects())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .sort((a, b) => a.top - b.top);
+    let lines = 0;
+    let bottom = -Infinity;
+    rects.forEach((r) => {
+        if (r.top + r.height / 2 > bottom) {
+            lines += 1;
+            bottom = r.bottom;
+        } else {
+            bottom = Math.max(bottom, r.bottom);
+        }
+    });
+    return lines;
 }
 
 function fontFamilyCss(family: string | undefined): string {
@@ -803,7 +824,7 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
             const pagination = paginateSource(work, {
                 newPage: makePage,
                 fits,
-                discardLastPage: () => host.lastElementChild?.remove(),
+                lineCount: countLines,
             });
             if (pagination.overflowedUnits > 0) {
                 host.dataset.layoutError = "OVERFLOW";
@@ -1036,7 +1057,7 @@ const VersionedReportRendererV2 = forwardRef<VersionedReportRendererV2Ref, Versi
                                     rows[rows.length - 1].push({ img, idx });
                                 });
                                 return (
-                                    <div key={key} {...{ [FIGURE_SECTION_ATTR]: "true", [KEEP_TOGETHER_ATTR]: "true" }} style={{ marginBottom: 14 }}>
+                                    <div key={key} {...{ [FIGURE_SECTION_ATTR]: "true" }} style={{ marginBottom: 14 }}>
                                         <hr {...{ [KEEP_WITH_NEXT_ATTR]: "true", [SEPARATOR_ATTR]: "true" }} style={{ border: "none", borderTop: "1px solid #ccc", margin: "12px 0" }} />
                                         {sectionHeader}
                                         {rows.map((row, rowIdx) => (

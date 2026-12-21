@@ -15,13 +15,13 @@
  *      keeping its inline formatting (bold, links...) and its order; the continuation keeps the same
  *      element, and every fragment but the last is marked `data-text-continues` (its last line is not
  *      the paragraph's last line);
+ *      As in a word processor, a paragraph never leaves a single line at the bottom or at the top of a
+ *      page: it takes a second line along, or moves to the next page when it is too short for both;
  *   4. a heading, a table head and anything marked `data-keep-with-next` (a section rule and title) are
  *      placed together with the first content that follows them, so a title is never stranded at the
  *      bottom of a page, and a decorative separator (`data-page-separator`) that would head a
  *      continuation page is left out;
- *   5. a block marked `data-page-keep-together` (the images section, #49) moves whole to the next page
- *      when it fits there, and is split only when it is taller than a page;
- *   6. a unit that cannot be divided and does not fit even alone on an empty page (an oversize figure
+ *   5. a unit that cannot be divided and does not fit even alone on an empty page (an oversize figure
  *      row, a table row, an image) is still placed (never dropped) and counted in `overflowedUnits`;
  *      the caller MUST treat that as a layout failure (the renderer marks the page host and the official
  *      render route refuses to signal readiness) instead of letting the content be silently clipped.
@@ -35,11 +35,8 @@ export interface PaginationHooks {
     newPage: (pageIndex: number) => HTMLElement;
     /** `true` while everything placed in `body` still fits the page. */
     fits: (body: HTMLElement) => boolean;
-    /**
-     * Removes the page started last (it is still empty). Optional: without it a keep-together block
-     * taller than a page starts on a fresh page instead of on the page that still has room.
-     */
-    discardLastPage?: () => void;
+    /** Lines `unit` takes as laid out; 0 when unknown, which turns the lone-line control off. */
+    lineCount?: (unit: HTMLElement) => number;
 }
 
 export interface PaginationResult {
@@ -62,13 +59,14 @@ export const ATOMIC_ATTR = "data-page-atomic";
 export const KEEP_WITH_NEXT_ATTR = "data-keep-with-next";
 /** A purely decorative rule: omitted when it would be the first thing on a continuation page. */
 export const SEPARATOR_ATTR = "data-page-separator";
-/** A block that moves whole to the next page when it fits there (rule 5). */
-export const KEEP_TOGETHER_ATTR = "data-page-keep-together";
 /**
  * Set on every fragment of a text unit split by rule 5 except its last (Céluma 1.5, #62): the
  * fragment's last line continues on the next page, so it is not the end of the paragraph.
  */
 export const TEXT_CONTINUES_ATTR = "data-text-continues";
+
+/** Fewest lines of a paragraph that may stand alone at the bottom or the top of a page. */
+const MIN_LINES = 2;
 
 const ATOMIC_INLINE_TAGS = new Set(["BR", "IMG", "SVG", "CANVAS", "INPUT", "HR"]);
 
@@ -276,35 +274,22 @@ export function paginateSource(root: HTMLElement, hooks: PaginationHooks): Pagin
             pending = [];
             return;
         }
-        const splittable = isSplittable(node);
-        if (!node.hasAttribute(KEEP_TOGETHER_ATTR)) {
-            // Rules 2-3: continue from here.
-            if (splittable) {
-                placeSequence(childUnits(node, true), [...chain, node]);
-                return;
-            }
-            if (isTextSplittable(node)) {
-                splitText(node, chain);
-                return;
-            }
+        // Rules 2-3: continue from here.
+        if (isSplittable(node)) {
+            placeSequence(childUnits(node, true), [...chain, node]);
+            return;
         }
-        // Moves whole: an indivisible unit, or a keep-together block (rule 5).
+        if (isTextSplittable(node)) {
+            splitText(node, chain);
+            return;
+        }
+        // Indivisible: it moves whole.
         if (!page.isEmpty) {
-            const resumePage = page;
             startPage();
             if (tryPlace(node, chain)) {
                 pending = [];
                 return;
             }
-            if (splittable && hooks.discardLastPage) {
-                hooks.discardLastPage();
-                pageIndex -= 1;
-                page = resumePage;
-            }
-        }
-        if (splittable) {
-            placeSequence(childUnits(node, true), [...chain, node]);
-            return;
         }
         if (pending.length) {
             // The headings and this unit cannot share a page: nothing left to keep together.
@@ -322,10 +307,10 @@ export function paginateSource(root: HTMLElement, hooks: PaginationHooks): Pagin
         tokenize(node, [], tokens);
         let from = 0;
         let continuation = false;
-        const build = (count: number): HTMLElement => {
+        const build = (count: number, start = from): HTMLElement => {
             const shell = node.cloneNode(false) as HTMLElement;
             if (continuation && node.tagName === "LI") shell.style.listStyleType = "none";
-            fillShell(shell, tokens.slice(from, from + count));
+            fillShell(shell, tokens.slice(start, start + count));
             return shell;
         };
         const fitsCount = (count: number): boolean => {
@@ -335,6 +320,37 @@ export function paginateSource(root: HTMLElement, hooks: PaginationHooks): Pagin
             const ok = hooks.fits(page.body);
             rollback(placement);
             return ok;
+        };
+        const linesOf = (start: number, count: number): number => {
+            if (!hooks.lineCount) return 0;
+            const placement = emptyPlacement();
+            attach([build(count, start)], chain, placement, false, node);
+            const lines = hooks.lineCount(placement.nodes[0]);
+            rollback(placement);
+            return lines;
+        };
+        /**
+         * How many of the `count` tokens that fit to keep here so that no line is left alone on either
+         * page; 0 moves the text to the next page. On an empty page there is nowhere better to go.
+         */
+        const withoutLoneLines = (count: number): number => {
+            const here = linesOf(from, count);
+            if (!here) return count;
+            let keep = count;
+            let kept = here;
+            if (linesOf(from + count, tokens.length - from - count) < MIN_LINES) {
+                // Take the last line along: the longest start that is one line shorter.
+                let lo = 0;
+                let hi = count - 1;
+                while (lo < hi) {
+                    const mid = Math.ceil((lo + hi) / 2);
+                    if (linesOf(from, mid) < here) lo = mid; else hi = mid - 1;
+                }
+                keep = lo;
+                kept = here - 1;
+            }
+            if (keep > 0 && kept >= MIN_LINES) return keep;
+            return page.isEmpty ? count : 0;
         };
         /** Puts the next `count` tokens on this page, after the pending headings. */
         const commit = (count: number) => {
@@ -367,6 +383,13 @@ export function paginateSource(root: HTMLElement, hooks: PaginationHooks): Pagin
                     overflowedUnits += 1;
                 }
                 continue;
+            }
+            if (lo < tokens.length - from) {
+                lo = withoutLoneLines(lo);
+                if (lo === 0) {
+                    startPage();
+                    continue;
+                }
             }
             commit(lo);
             if (from < tokens.length) startPage();
