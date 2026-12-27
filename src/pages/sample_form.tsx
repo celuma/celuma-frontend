@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type Path } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Layout, Card, message } from "antd";
+import { Layout, Card } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { useLocation, useNavigate } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
 import PageHeader from "../components/ui/page_header";
@@ -76,7 +77,7 @@ async function getJSON<TRes>(path: string): Promise<TRes> {
 }
 
 const schema = z.object({
-    tenant_id: z.string().trim().nonempty("El tenant es requerido."),
+    tenant_id: z.string().trim().nonempty("El laboratorio es requerido."),
     branch_id: z.string().trim().nonempty("La sucursal es requerida."),
     order_id: z.string().trim().nonempty("La orden es requerida."),
     // Céluma 1.4 (#17): an active type of the laboratory catalog, always required.
@@ -144,6 +145,7 @@ const SAMPLE_FORM_FIELDS = new Set(["branch_id", "order_id", "sample_type_id", "
  * sample fields are edited from `sample_detail.tsx`.
  */
 export default function SampleForm() {
+    const message = useNotice();
     usePageTitle();
     const navigate = useNavigate();
     const { search } = useLocation();
@@ -251,7 +253,7 @@ export default function SampleForm() {
             const finalTenant = session.tenantId || data.tenant_id || "";
             const finalBranch = data.branch_id || "";
             if (!finalTenant || !finalBranch) {
-                throw new Error("Faltan tenant_id o branch_id en el contexto de sesión.");
+                throw new Error("Faltan el laboratorio o la sucursal en el contexto de sesión.");
             }
             // Only a code the user typed (and may type) is sent; otherwise the server generates it on save.
             const payload = {
@@ -331,7 +333,7 @@ export default function SampleForm() {
                                             control={control}
                                             name="tenant_id"
                                             render={(p) => (
-                                                <FloatingCaptionInput {...p} value={String(p.value ?? "")} label="Tenant ID" requiredMark />
+                                                <FloatingCaptionInput {...p} value={String(p.value ?? "")} label="ID del laboratorio" requiredMark />
                                             )}
                                         />
                                     </div>

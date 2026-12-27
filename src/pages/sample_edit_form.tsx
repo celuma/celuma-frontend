@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Alert, Layout, Card, message } from "antd";
+import { Alert, Layout, Card } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { useNavigate, useParams } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
 import PageHeader from "../components/ui/page_header";
@@ -61,6 +62,7 @@ const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
 /** Sample edit (#10): code correction (with its reason) and description. Same page pattern as the patient/requester forms. */
 export default function SampleEditForm() {
+    const message = useNotice();
     usePageTitle();
     const navigate = useNavigate();
     const { sampleId } = useParams();

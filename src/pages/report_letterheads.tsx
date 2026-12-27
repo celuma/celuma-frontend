@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Layout, Card, message, Typography, Tag, Upload, Dropdown } from "antd";
+import { Layout, Card, Typography, Tag, Upload, Dropdown } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import type { MenuProps } from "antd";
 import { useNavigate } from "react-router-dom";
 import type { ColumnsType } from "antd/es/table";
@@ -49,6 +50,7 @@ interface ReportLetterheadsProps {
  * clinical structure. See report-letterhead-domain-contract.md.
  */
 function ReportLetterheads({ embedded = false }: ReportLetterheadsProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { hasPermission } = useUserProfile();
     const canManage = hasPermission(PERMS.MANAGE_TEMPLATES);
@@ -99,6 +101,7 @@ function ReportLetterheads({ embedded = false }: ReportLetterheadsProps) {
 
     useEffect(() => {
         load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const openCreateModal = () => {
@@ -261,7 +264,7 @@ function ReportLetterheads({ embedded = false }: ReportLetterheadsProps) {
         setBusyId(letterhead.id);
         try {
             await setDefaultReportLetterhead(letterhead.id);
-            message.success(`"${letterhead.name}" es ahora el membrete predeterminado del tenant`);
+            message.success(`"${letterhead.name}" es ahora el membrete predeterminado del laboratorio`);
             await load();
         } catch (err) {
             message.error(getErrorMessage(err, "Error al marcar como predeterminado"));

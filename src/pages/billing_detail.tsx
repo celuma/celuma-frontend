@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Layout, Card, Table, Button, Form, InputNumber, Select, message, Divider, Descriptions, Input } from "antd";
+import { Layout, Card, Table, Button, Form, InputNumber, Select, Divider, Descriptions, Input } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { EditOutlined } from "@ant-design/icons";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
@@ -106,6 +107,7 @@ interface InvoiceDetail {
 }
 
 function BillingDetail() {
+    const message = useNotice();
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const { orderId } = useParams();

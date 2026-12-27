@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Layout, Card, Button, DatePicker, Form, Grid, message, Space, Popconfirm, Typography, Empty, Spin, Divider } from "antd";
+import { Layout, Card, Button, DatePicker, Form, Grid, Space, Popconfirm, Typography, Empty, Spin, Divider } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import CelumaButton from "../components/ui/button";
 import CelumaModal from "../components/ui/celuma_modal";
 import CelumaSwitch from "../components/ui/celuma_switch";
@@ -406,6 +407,7 @@ interface ReportTemplatesProps {
 }
 
 function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { pathname } = useLocation();
 
@@ -511,6 +513,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
 
     useEffect(() => {
         loadTemplates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // Init arrays from defaults
@@ -540,6 +543,7 @@ function ReportTemplates({ embedded = false }: ReportTemplatesProps) {
 
     useEffect(() => {
         loadLetterheadOptions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // Panel helpers

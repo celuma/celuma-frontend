@@ -83,7 +83,7 @@ export const ITEM_TYPE_CONFIG: Record<string, { icon: React.ReactNode; color: st
     "lab_order": { icon: <InboxOutlined />, color: "#49b6ad", label: "Orden" },
     "sample": { icon: <ExperimentOutlined />, color: "#3b82f6", label: "Muestra" },
     "report": { icon: <FileTextOutlined />, color: "#8b5cf6", label: "Reporte" },
-    "DEFAULT": { icon: <FileTextOutlined />, color: "#6b7280", label: "Item" },
+    "DEFAULT": { icon: <FileTextOutlined />, color: "#6b7280", label: "Elemento" },
 };
 
 /**

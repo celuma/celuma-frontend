@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Input, message } from "antd";
+import { Input } from "antd";
+import { useNotice } from "../../hooks/use_notice";
 import { ExclamationCircleOutlined, FilePdfOutlined, HistoryOutlined } from "@ant-design/icons";
 import CelumaButton from "../ui/button";
 import Panel from "../ui/panel";
@@ -215,6 +216,7 @@ export default function ReportAmendmentPanel({
     onCancelAmendment,
     downloadFilename,
 }: Props) {
+    const message = useNotice();
     const [history, setHistory] = useState<ReportEmissionsResponse | null>(null);
     const [historyError, setHistoryError] = useState<string | null>(null);
     const [downloading, setDownloading] = useState<number | null>(null);
@@ -244,7 +246,7 @@ export default function ReportAmendmentPanel({
         } finally {
             setDownloading(null);
         }
-    }, [reportId, downloadFilename]);
+    }, [reportId, downloadFilename, message]);
 
     if (!openAmendment && !hasSignedEmission) return null;
 

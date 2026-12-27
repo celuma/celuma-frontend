@@ -100,7 +100,7 @@ export default function Login() {
             const isTenantSelection = (v: unknown): v is { need_tenant_selection: boolean } =>
                 typeof v === "object" && v !== null && "need_tenant_selection" in (v as Record<string, unknown>);
             if (isTenantSelection(json) && json.need_tenant_selection) {
-                setServerError("Este usuario pertenece a múltiples tenants. Por ahora, inicie con tenant específico.");
+                setServerError("Este usuario pertenece a varios laboratorios. Por ahora, inicia sesión en uno específico.");
                 return;
             }
 
@@ -120,7 +120,7 @@ export default function Login() {
             }
 
             if (!tenant_id) {
-                throw new Error("El servidor no devolvió tenant_id. Actualice el backend.");
+                throw new Error("El servidor no devolvió el laboratorio. Contacta a soporte.");
             }
 
             if (data.remember) {

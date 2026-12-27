@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Card, Form, Input, Button, message, Typography, Descriptions, Tag } from "antd";
+import { Card, Form, Input, Button, Typography, Descriptions, Tag } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { SearchOutlined, DownloadOutlined } from "@ant-design/icons";
 import { getErrorMessage } from "../lib/api_error";
 
@@ -20,6 +21,7 @@ interface ReportInfo {
 }
 
 function PatientPortal() {
+    const message = useNotice();
     const [loading, setLoading] = useState(false);
     const [report, setReport] = useState<ReportInfo | null>(null);
     const [error, setError] = useState<string | null>(null);

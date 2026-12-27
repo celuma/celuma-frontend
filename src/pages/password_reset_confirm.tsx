@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Card, Form, Input, Button, message, Typography, Spin } from "antd";
+import { Card, Form, Input, Button, Typography, Spin } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { LockOutlined } from "@ant-design/icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
@@ -10,6 +11,7 @@ function getApiBase(): string {
 }
 
 function PasswordResetConfirm() {
+    const message = useNotice();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const token = searchParams.get("token");
@@ -47,7 +49,7 @@ function PasswordResetConfirm() {
                 setVerifying(false);
             }
         })();
-    }, [token, navigate]);
+    }, [token, navigate, message]);
 
     const handleSubmit = async (values: { new_password: string; confirm_password: string }) => {
         if (values.new_password !== values.confirm_password) {
