@@ -8,8 +8,8 @@ is loaded in addition to it.
 
 | File | Role | SHA-256 |
 | --- | --- | --- |
-| `clinical-es.lexicon` | **Source of truth**: reviewed entries, grouped in sections | `42447b9f083614cb7869a8ba0872112ee246fc3283b6cdbf5ec59ee437765f21` |
-| `clinical-es.dic` | **Generated** Hunspell word list (`node scripts/build_clinical_lexicon.mjs`); never edited by hand | `0f00ea014a466cdb92cc5aab9efc97243519d3b33c1e0bf232d5422edbe9b941` |
+| `clinical-es.lexicon` | **Source of truth**: reviewed entries, grouped in sections | `b7a46f2734452bd969558dec6cf0a3f173c296503ffddba814c455b3d9b68d1f` |
+| `clinical-es.dic` | **Generated** Hunspell word list (`node scripts/build_clinical_lexicon.mjs`); never edited by hand | `53aaa729092c5f5345d2de4e73e49b8a6781aaba9b552fe4e16e2b3a69211ec8` |
 
 `src/test/lib/spelling_clinical_lexicon.test.ts` regenerates the `.dic` from the
 source and fails if the bytes differ, and fails if the checksums above are stale.
@@ -19,6 +19,10 @@ source and fails if the bytes differ, and fails if the checksums above are stale
 - **Class R** — the three words Rafael supplied as correctly written
   (`inmunohistoquímico`, `histológico`, `negatividad`; their plural and gender
   forms follow from the flags).
+- **Class R, second list** (`owner-terms-2`) — further words the owner supplied
+  as correctly written, entered in their base form so the flags cover gender and
+  plural (`vesico-prostática` is checked as two words, so only `vesico` was
+  needed).
 - **Class T** — standard Spanish medical and anatomical-pathology vocabulary
   (processes and lesions, tumour entities, histology and cytology descriptors,
   cells and stains, anatomy, procedures and specimen processing, gross

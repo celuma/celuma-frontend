@@ -1,4 +1,4 @@
-596
+633
 absceso/S
 acantosis
 acelular
@@ -14,6 +14,7 @@ adenosis
 adipocito/S
 adventicia/S
 AGUS
+ahulado/GS
 alvéolo/S
 amarillento/GS
 amígdala/S
@@ -21,6 +22,7 @@ amiloide/S
 amiloidosis
 anaplasia/S
 anaplásico/GS
+anastomótico/GS
 anatomopatología/S
 anatomopatológico/GS
 anfófilo/GS
@@ -45,6 +47,7 @@ atipicidad/S
 atípico/GS
 atrofia/S
 atrófico/GS
+autolisis
 BAAF
 bandeado/GS
 Barrett
@@ -72,6 +75,7 @@ carcinoide/S
 carcinoma/S
 carcinomatoso/GS
 cariólisis
+cariopicnótico/GS
 cariorrexis
 cartílago/S
 caseoso/GS
@@ -81,6 +85,8 @@ cerebelo/S
 cervical/S
 cérvices
 cervicitis
+cervicovaginal/S
+cervicovaginitis
 cérvix
 ciego/S
 cilíndrico/GS
@@ -100,10 +106,13 @@ cohesivo/GS
 colágeno/S
 colangiocarcinoma/S
 colecistectomía/S
+colecistitis
 colectomía/S
 colédoco/S
+colesterolosis
 colon
 colónico/GS
+colorrectal/S
 columnar/S
 comedón/S
 comedonecrosis
@@ -134,13 +143,16 @@ DCIS
 decidualizado/GS
 dérmico/GS
 dermis
+detrusor/S
 diferenciado/GS
 dilatación/S
 discohesivo/GS
 disgerminoma/S
+dismórfico/GS
 displasia/S
 displásico/GS
 disqueratosis
+divertículo/S
 ductal/S
 duodeno/S
 duramadre/S
@@ -190,10 +202,12 @@ estadio/S
 estelar/S
 estenosis
 estratificado/GS
+estrogénico/GS
 estroma/S
 estromal/S
 excisión
 exéresis
+exfoliación/S
 exocérvix
 exofítico/GS
 extendido/S
@@ -201,8 +215,10 @@ extracapsular/S
 extracelular/S
 extraganglionar/S
 faringe/S
+fecalito/S
 fibrina/S
 fibrinoide/S
+fibrinopurulento/GS
 fibroblasto/S
 fibroma/S
 fibrosarcoma/S
@@ -215,8 +231,10 @@ fijador/S
 filodes
 FISH
 fístula/S
+focalmente
 folicular/S
 folículo/S
+formaldehído/S
 formalina/S
 fragmentario/GS
 friable/S
@@ -245,6 +263,7 @@ hamartomatoso/GS
 Hashimoto
 Helicobacter
 hemangioma/S
+hemático/GS
 hematoquecia
 hemorragia/S
 hemorrágico/GS
@@ -340,10 +359,13 @@ linfocito/S
 linfoide/S
 linfoma/S
 linfoplasmocitario/GS
+linfoplasmocitosis
 linfovascular/S
 lipofuscina/S
 lipoma/S
+lipomatosis
 liposarcoma/S
+lito/S
 lobectomía/S
 lobulado/GS
 lobulillar/S
@@ -372,6 +394,7 @@ meningioma/S
 mesenquimal/S
 mesenquimatoso/GS
 mesentérico/GS
+mesorrecto/S
 mesotelial/S
 mesotelio/S
 mesotelioma/S
@@ -394,6 +417,7 @@ mitótico/GS
 mixto/GS
 monocito/S
 mononuclear/S
+morcelado/GS
 morfología/S
 morfológico/GS
 mucina/S
@@ -421,12 +445,15 @@ neurona/S
 neutrofílico/GS
 neutrófilo/S
 nevo/S
+NILM
 nodular/S
 nodulillo/S
 nódulo/S
 Nottingham
 nucleolar/S
 nucléolo/S
+nucleomegalia/S
+obliteración/S
 oligodendrocito/S
 oncocitoma/S
 ooforectomía/S
@@ -450,6 +477,8 @@ Papanicolaou
 papilar/S
 papiloma/S
 paraaórtico/GS
+parabasal/S
+paracortical/S
 parafina/S
 parafinado/GS
 paraqueratosis
@@ -472,10 +501,12 @@ Peyer
 pezón/S
 picnosis
 píloro/S
+piocolecistitis
 plasmocitario/GS
 plasmocito/S
 pleomórfico/GS
 pleomorfismo/S
+pleomorfo/GS
 pleura/S
 pluricelular
 pM
@@ -499,6 +530,7 @@ pseudoquiste/S
 pT
 pulmón
 punción/S
+puntaje/S
 puntiforme/S
 pylori
 queratina/S
@@ -523,6 +555,7 @@ Richardson
 riñón
 rojizo/GS
 rotulado/GS
+sacular/S
 salpingooforectomía/S
 sarcoma/S
 sarcomatoso/GS
@@ -556,6 +589,7 @@ tiroidectomía/S
 tiroideo/GS
 tiroides
 tiroiditis
+trabécula/S
 trabeculado/GS
 trabecular/S
 transicional/S
@@ -585,9 +619,12 @@ vaciamiento/S
 vacuolado/GS
 vacuolizado/GS
 vaginal/S
+vaginosis
+valorable/S
 vascularización/S
 vejiga/S
 vénula/S
+vesico
 vesícula/S
 vesicular/S
 vimentina/S
