@@ -135,7 +135,7 @@ function TenantSettings({ embedded = false }: TenantSettingsProps) {
         try {
             const tenantId = localStorage.getItem("tenant_id") || sessionStorage.getItem("tenant_id");
             if (!tenantId) {
-                message.error("No se encontró el identificador de la empresa");
+                message.error("Tu sesión está incompleta. Cierra sesión y vuelve a entrar.");
                 return;
             }
             const data = await getJSON<TenantInfo>(`/v1/tenants/${tenantId}`);

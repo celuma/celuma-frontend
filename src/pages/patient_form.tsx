@@ -167,7 +167,7 @@ export default function PatientForm() {
                 const saved = await requestJSON<typeof payload, PatientDetailResponse>("PUT", `/v1/patients/${patientId}`, payload);
                 navigate(`/patients/${saved.id}`, { replace: true });
             } else {
-                if (!session.tenantId) throw new Error("Falta el contexto del laboratorio en la sesión.");
+                if (!session.tenantId) throw new Error("Tu sesión está incompleta. Cierra sesión y vuelve a entrar.");
                 const payload = {
                     tenant_id: session.tenantId,
                     branch_id: data.branch_id,

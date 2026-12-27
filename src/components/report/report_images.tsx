@@ -83,7 +83,7 @@ export default function ReportImages({ sampleId, value, onChange, maxCount = 8, 
         return async (options) => {
             const { file, onError, onProgress, onSuccess } = options;
             try {
-                if (!sampleId) throw new Error("Falta sampleId");
+                if (!sampleId) throw new Error("No se pudo identificar la muestra. Recarga la página.");
                 if (!(file instanceof File)) throw new Error("Archivo inválido");
                 onProgress?.({ percent: 20 });
                 abortRef.current = new AbortController();

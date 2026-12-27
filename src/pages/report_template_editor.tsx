@@ -229,7 +229,7 @@ function ReportTemplateEditor({ embedded = false }: ReportTemplateEditorProps) {
                     </Text>
                     <Divider style={{ margin: "4px 0" }} />
                     <Text style={{ fontSize: 13 }}>
-                        Membrete: <strong>{resolvedLetterheadName}</strong> (predeterminado del tenant al momento
+                        Membrete: <strong>{resolvedLetterheadName}</strong> (predeterminado del laboratorio al momento
                         de publicar).
                     </Text>
                     <Text style={{ fontSize: 13 }}>

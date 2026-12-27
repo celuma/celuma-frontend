@@ -381,7 +381,7 @@ export default function OrderForm() {
             const finalTenant = session.tenantId || data.tenant_id || "";
             const finalBranch = data.branch_id || "";
             if (!finalTenant || !finalBranch) {
-                throw new Error("Faltan el laboratorio o la sucursal en el contexto de sesión.");
+                throw new Error("Tu sesión está incompleta. Cierra sesión y vuelve a entrar.");
             }
             // No order or sample code is ever sent: the server always generates them (Céluma 1.4).
             const physicianIds = data.requesting_physician_ids ?? [];
@@ -482,13 +482,7 @@ export default function OrderForm() {
                                 <section style={{ display: "grid", gap: 16 }}>
                                     <SectionTitle>Contexto</SectionTitle>
                                     <div className="of-grid-2" style={{ alignItems: "start" }}>
-                                        <FormField
-                                            control={control}
-                                            name="tenant_id"
-                                            render={(p) => (
-                                                <FloatingCaptionInput {...p} value={String(p.value ?? "")} label="ID del laboratorio" requiredMark />
-                                            )}
-                                        />
+                                        <p role="alert" style={{ margin: 0, color: tokens.errorText }}>Tu sesión está incompleta. Cierra sesión y vuelve a entrar.</p>
                                     </div>
                                 </section>
                             ) : null}

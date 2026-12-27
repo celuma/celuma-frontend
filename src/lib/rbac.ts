@@ -213,7 +213,7 @@ export function permissionLabel(code: string): string {
         "admin:manage_users": "Gestión de Usuarios",
         "admin:manage_branches": "Gestión de Sucursales",
         "admin:manage_catalog": "Catálogo",
-        "admin:manage_tenant": "Configuración del Tenant",
+        "admin:manage_tenant": "Configuración del laboratorio",
         "portal:physician_access": "Portal Médico",
         "portal:patient_access": "Portal de Pacientes",
         "audit:read_auditlog": "Auditoría",

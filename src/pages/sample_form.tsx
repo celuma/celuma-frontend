@@ -253,7 +253,7 @@ export default function SampleForm() {
             const finalTenant = session.tenantId || data.tenant_id || "";
             const finalBranch = data.branch_id || "";
             if (!finalTenant || !finalBranch) {
-                throw new Error("Faltan el laboratorio o la sucursal en el contexto de sesión.");
+                throw new Error("Tu sesión está incompleta. Cierra sesión y vuelve a entrar.");
             }
             // Only a code the user typed (and may type) is sent; otherwise the server generates it on save.
             const payload = {
@@ -329,13 +329,7 @@ export default function SampleForm() {
                                 <section style={{ display: "grid", gap: 16 }}>
                                     <SectionTitle>Contexto</SectionTitle>
                                     <div className="sf-grid-2" style={{ alignItems: "start" }}>
-                                        <FormField
-                                            control={control}
-                                            name="tenant_id"
-                                            render={(p) => (
-                                                <FloatingCaptionInput {...p} value={String(p.value ?? "")} label="ID del laboratorio" requiredMark />
-                                            )}
-                                        />
+                                        <p role="alert" style={{ margin: 0, color: tokens.errorText }}>Tu sesión está incompleta. Cierra sesión y vuelve a entrar.</p>
                                     </div>
                                 </section>
                             ) : null}

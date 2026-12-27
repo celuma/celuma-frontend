@@ -116,11 +116,11 @@ export default function Login() {
                     localStorage.removeItem("auth_token");
                 }
             } else {
-                throw new Error("No access token received from server");
+                throw new Error("No se pudo iniciar sesión. Inténtalo de nuevo.");
             }
 
             if (!tenant_id) {
-                throw new Error("El servidor no devolvió el laboratorio. Contacta a soporte.");
+                throw new Error("No se pudo iniciar sesión. Contacta a soporte.");
             }
 
             if (data.remember) {

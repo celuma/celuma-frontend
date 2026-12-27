@@ -456,7 +456,7 @@ function ReportLetterheads({ embedded = false }: ReportLetterheadsProps) {
 
             {!canManage && (
                 <Tag color="warning" style={{ width: "fit-content" }}>
-                    Solo lectura — se requiere el permiso reports:manage_templates para administrar membretes.
+                    Solo lectura — tu rol no permite para administrar membretes.
                 </Tag>
             )}
 

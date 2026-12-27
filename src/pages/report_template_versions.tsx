@@ -271,7 +271,7 @@ function ReportTemplateVersions({ embedded = false }: ReportTemplateVersionsProp
 
             {!canManage && (
                 <Tag color="warning" style={{ width: "fit-content" }}>
-                    Solo lectura — se requiere el permiso reports:manage_templates para publicar, activar o archivar versiones.
+                    Solo lectura — tu rol no permite para publicar, activar o archivar versiones.
                 </Tag>
             )}
 
