@@ -75,7 +75,7 @@ export default function SampleImagesPicker({ sampleId, selectedIds, onToggleSele
         setUploadingFiles((prev) => [...prev, fileName]);
         setUploading(true);
         try {
-            if (!sampleId) throw new Error("Falta sampleId");
+            if (!sampleId) throw new Error("No se pudo identificar la muestra. Recarga la página.");
             onProgress?.({ percent: 20 });
             abortRef.current = new AbortController();
             await uploadReportImage(sampleId, file, "");

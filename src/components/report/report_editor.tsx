@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import {
-    message, Typography, Card, Image, Modal, Avatar, Divider, Form,
+import { App,
+    Typography, Card, Image, Modal, Avatar, Divider, Form,
 } from "antd";
+import { useNotice } from "../../hooks/use_notice";
 import {
     UserOutlined, FileTextOutlined,
     DeleteOutlined, ArrowUpOutlined, ArrowDownOutlined, FilePdfOutlined, SaveOutlined, EditOutlined, SafetyCertificateOutlined,
@@ -356,6 +357,8 @@ const fieldCaptionRowStyle: CSSProperties = {
 // ---------------------------------------------------------------------------
 
 const ReportEditor: React.FC = () => {
+    const message = useNotice();
+    const { modal } = App.useApp();
     const { reportId } = useParams<{ reportId: string }>();
     const location = useLocation();
     const { search } = location;
@@ -2227,7 +2230,8 @@ const ReportEditor: React.FC = () => {
 
     const promptUploadSignature = () => {
         showCelumaWarning(NO_SIGNATURE_TITLE, NO_SIGNATURE_DESCRIPTION);
-        Modal.warning({
+        // The static Modal.warning renders nothing with React 19; use the <App> context one.
+        (modal?.warning ?? Modal.warning)({
             title: "Firma digital requerida",
             content:
                 "Este informe se va a firmar con firma digital, pero aún no tienes una imagen PNG cargada. Súbela en tu perfil para continuar.",

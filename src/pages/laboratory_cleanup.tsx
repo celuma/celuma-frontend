@@ -81,7 +81,7 @@ const DELETE_LABELS: Record<string, string> = {
 
 /** Minimal technical records that stay: they carry no removed clinical or business content. */
 const RETAIN_LABELS: Record<string, string> = {
-    idempotency_receipts: "Recibos de idempotencia (evitan duplicar altas)",
+    idempotency_receipts: "Registros de envío (evitan duplicar altas)",
     numbering_allocations: "Códigos emitidos (bitácora permanente, evita reutilizarlos)",
     sample_code_corrections: "Correcciones de código de muestra (sin motivo ni texto)",
 };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Card, Table, Button, message, Typography, Tag } from "antd";
+import { Card, Table, Button, Typography, Tag } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { DownloadOutlined } from "@ant-design/icons";
 import { tokens, cardStyle } from "../components/design/tokens";
 import type { ColumnsType } from "antd/es/table";
@@ -36,11 +37,13 @@ interface PhysicianOrder {
 }
 
 function PhysicianPortal() {
+    const message = useNotice();
     const [loading, setLoading] = useState(false);
     const [orders, setOrders] = useState<PhysicianOrder[]>([]);
 
     useEffect(() => {
         loadOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const loadOrders = async () => {

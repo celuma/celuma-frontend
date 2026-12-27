@@ -30,6 +30,7 @@ import { tokens, cardTitleStyle, cardStyle } from "../components/design/tokens";
 import type { RcFile } from "antd/es/upload/interface";
 import { usePageTitle } from "../hooks/use_page_title";
 import { roleDisplayName, roleColor } from "../lib/rbac";
+import { usernameSchema } from "../lib/username";
 
 interface UserProfile {
     id: string;
@@ -44,7 +45,7 @@ interface UserProfile {
 
 const profileSchema = z.object({
     full_name: z.string().trim().nonempty("El nombre completo es obligatorio."),
-    username: z.string(),
+    username: usernameSchema,
     email: z.string().trim().nonempty("El correo electrónico es obligatorio.").email("Formato de email inválido."),
 });
 
@@ -175,7 +176,7 @@ const Profile: React.FC<ProfileProps> = ({ embedded = false }) => {
         try {
             setSavingProfile(true);
             const token = getAuthToken();
-            if (!token) throw new Error("No authentication token found");
+            if (!token) throw new Error("Tu sesión expiró. Vuelve a iniciar sesión.");
             const response = await fetch(`${apiBase()}/v1/auth/me`, {
                 method: "PUT",
                 headers: { "Authorization": token, "Content-Type": "application/json" },
@@ -200,7 +201,7 @@ const Profile: React.FC<ProfileProps> = ({ embedded = false }) => {
         try {
             setSavingPassword(true);
             const token = getAuthToken();
-            if (!token) throw new Error("No authentication token found");
+            if (!token) throw new Error("Tu sesión expiró. Vuelve a iniciar sesión.");
             const response = await fetch(`${apiBase()}/v1/auth/me`, {
                 method: "PUT",
                 headers: { "Authorization": token, "Content-Type": "application/json" },

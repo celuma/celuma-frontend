@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Layout, Card, Button, message, Space } from "antd";
+import { Layout, Card, Button, Space } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { EyeOutlined } from "@ant-design/icons";
 import { useNavigate, useLocation } from "react-router-dom";
 import type { ColumnsType } from "antd/es/table";
@@ -49,6 +50,7 @@ interface Invoice {
 }
 
 function BillingList() {
+    const message = useNotice();
     usePageTitle();
     const navigate = useNavigate();
     const { pathname } = useLocation();
@@ -57,6 +59,7 @@ function BillingList() {
 
     useEffect(() => {
         loadInvoices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const loadInvoices = async () => {

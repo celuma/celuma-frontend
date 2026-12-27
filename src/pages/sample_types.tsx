@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Layout, Card, Button, message, Space, Switch } from "antd";
+import { Layout, Card, Button, Space, Switch } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { EditOutlined, DeleteOutlined, StopOutlined } from "@ant-design/icons";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -70,6 +71,7 @@ interface SampleTypesProps {
  * endpoint enforces.
  */
 function SampleTypes({ embedded = false }: SampleTypesProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const [loading, setLoading] = useState(false);
@@ -127,6 +129,7 @@ function SampleTypes({ embedded = false }: SampleTypesProps) {
         getReportTemplates(true)
             .then(({ templates: rows }) => setTemplates((rows ?? []).map((t) => ({ id: t.id, name: t.name }))))
             .catch(() => message.error("No se pudieron cargar las plantillas de reporte"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const handleCreate = () => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Layout, Card, Spin, message, Divider, Typography } from "antd";
+import { Layout, Card, Spin, Divider, Typography } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { useNavigate, useParams } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
 import logo from "../images/celuma-isotipo.png";
@@ -50,6 +51,7 @@ interface ReportTemplateEditorProps {
  * no risk of this screen being mistaken for a full template/letterhead editor.
  */
 function ReportTemplateEditor({ embedded = false }: ReportTemplateEditorProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { templateId } = useParams<{ templateId: string }>();
     const { hasPermission } = useUserProfile();
@@ -85,7 +87,7 @@ function ReportTemplateEditor({ embedded = false }: ReportTemplateEditorProps) {
                 const defaultLetterhead = letterheads.find((l) => l.is_default);
                 if (!defaultLetterhead) {
                     setBlockedReason(
-                        "Este tenant aún no tiene un membrete predeterminado. Crea uno en " +
+                        "Este laboratorio aún no tiene un membrete predeterminado. Crea uno en " +
                         "Configuración → Membretes y márcalo como predeterminado antes de publicar " +
                         "una nueva versión de esta plantilla."
                     );
@@ -110,7 +112,7 @@ function ReportTemplateEditor({ embedded = false }: ReportTemplateEditorProps) {
             }
         };
         load();
-    }, [templateId]);
+    }, [templateId, message]);
 
     const previewReport = useMemo(
         () => (resolvedPresentation ? buildPreviewReportEnvelope(resolvedPresentation) : null),
@@ -227,7 +229,7 @@ function ReportTemplateEditor({ embedded = false }: ReportTemplateEditorProps) {
                     </Text>
                     <Divider style={{ margin: "4px 0" }} />
                     <Text style={{ fontSize: 13 }}>
-                        Membrete: <strong>{resolvedLetterheadName}</strong> (predeterminado del tenant al momento
+                        Membrete: <strong>{resolvedLetterheadName}</strong> (predeterminado del laboratorio al momento
                         de publicar).
                     </Text>
                     <Text style={{ fontSize: 13 }}>

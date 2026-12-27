@@ -27,7 +27,7 @@ const UnsupportedReportVersion = forwardRef<ReportRendererRef, UnsupportedReport
         const message =
             reason === "not-implemented"
                 ? "Este reporte usa una versión de plantilla que todavía no tiene un visor disponible en esta versión de la aplicación."
-                : "Este reporte tiene una versión de esquema desconocida y no puede mostrarse.";
+                : "Este reporte usa un formato que no se puede mostrar.";
 
         return (
             <div

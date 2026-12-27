@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useFieldArray, useWatch, type Path } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Layout, Card, message } from "antd";
+import { Layout, Card } from "antd";
+import { useNotice } from "../hooks/use_notice";
+import { showCelumaApiError } from "../lib/celuma_feedback";
 import { useLocation, useNavigate } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
 import PageHeader from "../components/ui/page_header";
@@ -110,7 +112,7 @@ const sampleSchema = z.object({
 const emptySample = (today: string) => ({ sample_type_id: "", notes: "", collected_date: "", received_date: today, sample_code: "", code_manual: false });
 
 const schema = z.object({
-    tenant_id: z.string().trim().nonempty("El tenant es requerido."),
+    tenant_id: z.string().trim().nonempty("El laboratorio es requerido."),
     branch_id: z.string().trim().nonempty("La sucursal es requerida."),
     patient_id: z.string().trim().optional(),
     // Céluma 1.4 (#16): several external requesting physicians (no primary), and an optional expediente.
@@ -169,6 +171,7 @@ const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => 
  * no `orderId` route param and no update path.
  */
 export default function OrderForm() {
+    const message = useNotice();
     usePageTitle();
     const navigate = useNavigate();
     const { search } = useLocation();
@@ -314,7 +317,7 @@ export default function OrderForm() {
                 const data = await getJSON<{ study_types: StudyTypeOption[] }>("/v1/study-types/");
                 setStudyTypes(data.study_types.filter(st => st.is_active));
             } catch (err) {
-                console.error("Error loading study types:", err);
+                showCelumaApiError(err, "Error al cargar los tipos de estudio.");
             } finally {
                 setLoadingStudyTypes(false);
             }
@@ -378,7 +381,7 @@ export default function OrderForm() {
             const finalTenant = session.tenantId || data.tenant_id || "";
             const finalBranch = data.branch_id || "";
             if (!finalTenant || !finalBranch) {
-                throw new Error("Faltan tenant_id o branch_id en el contexto de sesión.");
+                throw new Error("Tu sesión está incompleta. Cierra sesión y vuelve a entrar.");
             }
             // No order or sample code is ever sent: the server always generates them (Céluma 1.4).
             const physicianIds = data.requesting_physician_ids ?? [];
@@ -479,13 +482,7 @@ export default function OrderForm() {
                                 <section style={{ display: "grid", gap: 16 }}>
                                     <SectionTitle>Contexto</SectionTitle>
                                     <div className="of-grid-2" style={{ alignItems: "start" }}>
-                                        <FormField
-                                            control={control}
-                                            name="tenant_id"
-                                            render={(p) => (
-                                                <FloatingCaptionInput {...p} value={String(p.value ?? "")} label="Tenant ID" requiredMark />
-                                            )}
-                                        />
+                                        <p role="alert" style={{ margin: 0, color: tokens.errorText }}>Tu sesión está incompleta. Cierra sesión y vuelve a entrar.</p>
                                     </div>
                                 </section>
                             ) : null}
