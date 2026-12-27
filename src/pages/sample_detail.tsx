@@ -6,7 +6,7 @@ import { useSampleManagement } from "../hooks/use_capture_management";
 import { removeSample } from "../services/order_management_service";
 import { getErrorMessage, formatHttpError } from "../lib/api_error";
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Layout, Card, Image, message, Avatar, Tooltip, Timeline, Badge, Empty } from "antd";
+import { Layout, Card, Image, Avatar, Tooltip, Timeline, Badge, Empty } from "antd";
 import type { UploadProps } from "antd";
 import type { UploadRequestOption as RcCustomRequestOptions } from "rc-upload/lib/interface";
 import {
@@ -25,6 +25,7 @@ import Panel from "../components/ui/panel";
 import ActionButtonPanel from "../components/ui/action_button_panel";
 import UploadDropzone from "../components/ui/upload_dropzone";
 import { useNotice } from "../hooks/use_notice";
+import { showCelumaApiError } from "../lib/celuma_feedback";
 import ImageGalleryCard from "../components/ui/image_gallery_card";
 import ConfirmDialog from "../components/ui/confirm_dialog";
 import CelumaTabs from "../components/ui/celuma_tabs";
@@ -136,6 +137,7 @@ type EventsResponse = {
 };
 
 export default function SampleDetailPage() {
+    const message = useNotice();
     const notice = useNotice();
     const { sampleId } = useParams();
     const navigate = useNavigate();
@@ -223,7 +225,7 @@ export default function SampleDetailPage() {
             setAllLabels(labelsData);
             setAllUsers(usersData);
         } catch (err) {
-            console.error("Error loading collaboration data:", err);
+            showCelumaApiError(err, "Error al cargar datos de colaboración.");
         }
     }, []);
 
@@ -233,12 +235,12 @@ export default function SampleDetailPage() {
         try {
             await updateSampleAssignees(sampleId, userIds);
             await refresh();
-            message.success("Assignees actualizados");
+            message.success("Asignados actualizados");
         } catch (err: unknown) {
-            message.error(getErrorMessage(err, "Error al actualizar assignees"));
+            message.error(getErrorMessage(err, "Error al actualizar los asignados"));
             throw err;
         }
-    }, [sampleId, refresh]);
+    }, [sampleId, refresh, message]);
 
     const handleUpdateLabels = useCallback(async (labelIds: string[]) => {
         if (!sampleId || !detail) return;
@@ -250,12 +252,12 @@ export default function SampleDetailPage() {
         try {
             await updateSampleLabels(sampleId, newOwnLabels);
             await refresh();
-            message.success("Labels actualizados");
+            message.success("Etiquetas actualizadas");
         } catch (err: unknown) {
-            message.error(getErrorMessage(err, "Error al actualizar labels"));
+            message.error(getErrorMessage(err, "Error al actualizar las etiquetas"));
             throw err;
         }
-    }, [sampleId, refresh, detail]);
+    }, [sampleId, refresh, detail, message]);
 
     useEffect(() => { 
         refresh();
@@ -293,7 +295,7 @@ export default function SampleDetailPage() {
         } finally {
             setUpdatingState(false);
         }
-    }, [sampleId, updatingState, refresh]);
+    }, [sampleId, updatingState, refresh, message]);
 
     const handleRemoveSample = useCallback(async (reason: string) => {
         if (!sampleId || !detail) return;
@@ -307,7 +309,7 @@ export default function SampleDetailPage() {
             setRemoveError(getErrorMessage(err, "No se pudo retirar la muestra."));
             setRemoving(false);
         }
-    }, [sampleId, detail, navigate, carriedReturn]);
+    }, [sampleId, detail, navigate, carriedReturn, message]);
 
     // Delete sample image
     const deleteImage = useCallback(async (imageId: string) => {
@@ -337,7 +339,7 @@ export default function SampleDetailPage() {
         } finally {
             setDeletingImageId(null);
         }
-    }, [sampleId, deletingImageId, refresh]);
+    }, [sampleId, deletingImageId, refresh, message]);
 
     // Handle navigation to gallery (switch tab + scroll to the content card)
     const handleGoToGallery = useCallback(() => {

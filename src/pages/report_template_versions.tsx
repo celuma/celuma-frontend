@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Layout, Spin, message, Popconfirm, Typography, Tag, Card } from "antd";
+import { Layout, Spin, Popconfirm, Typography, Tag, Card } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { useNavigate, useParams } from "react-router-dom";
 import type { ColumnsType } from "antd/es/table";
 import SidebarCeluma from "../components/ui/sidebar_menu";
@@ -63,6 +64,7 @@ interface ReportTemplateVersionsProps {
 }
 
 function ReportTemplateVersions({ embedded = false }: ReportTemplateVersionsProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { templateId } = useParams<{ templateId: string }>();
     const { hasPermission } = useUserProfile();
@@ -269,7 +271,7 @@ function ReportTemplateVersions({ embedded = false }: ReportTemplateVersionsProp
 
             {!canManage && (
                 <Tag color="warning" style={{ width: "fit-content" }}>
-                    Solo lectura — se requiere el permiso reports:manage_templates para publicar, activar o archivar versiones.
+                    Solo lectura — tu rol no permite para publicar, activar o archivar versiones.
                 </Tag>
             )}
 

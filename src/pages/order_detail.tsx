@@ -9,7 +9,8 @@ import { useOrderManagement } from "../hooks/use_capture_management";
 import { removeOrder } from "../services/order_management_service";
 import { getErrorMessage, formatHttpError } from "../lib/api_error";
 import { blockerMessage } from "../lib/management_blockers";
-import { Layout, Card, Avatar, Empty, message, Timeline, Badge, Tooltip } from "antd";
+import { Layout, Card, Avatar, Empty, Timeline, Badge, Tooltip } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import {
     ReloadOutlined, FilePdfOutlined,
     FileTextOutlined, InboxOutlined,
@@ -180,6 +181,7 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string; label: string; 
 
 
 export default function OrderDetail() {
+    const message = useNotice();
     const navigate = useNavigate();
     // Céluma 1.5 (#66): opened from a list → "Volver a …" and related records keep that return.
     const carriedReturn = useCarriedReturnState();
@@ -383,7 +385,7 @@ export default function OrderDetail() {
             message.error(getErrorMessage(err, "Error al actualizar asignados"));
             throw err;
         }
-    }, [orderId, refresh]);
+    }, [orderId, refresh, message]);
 
     const handleUpdateReviewers = useCallback(async (userIds: string[]) => {
         if (!orderId) return;
@@ -395,7 +397,7 @@ export default function OrderDetail() {
             message.error(getErrorMessage(err, "Error al actualizar revisores"));
             throw err;
         }
-    }, [orderId, refresh]);
+    }, [orderId, refresh, message]);
 
     const handleUpdateLabels = useCallback(async (labelIds: string[]) => {
         if (!orderId) return;
@@ -407,7 +409,7 @@ export default function OrderDetail() {
             message.error(getErrorMessage(err, "Error al actualizar etiquetas"));
             throw err;
         }
-    }, [orderId, refresh]);
+    }, [orderId, refresh, message]);
 
     useEffect(() => {
         refresh();
@@ -429,7 +431,7 @@ export default function OrderDetail() {
             setRemoveError(getErrorMessage(err, "No se pudo retirar la orden."));
             setRemoving(false);
         }
-    }, [orderId, navigate, carriedReturn]);
+    }, [orderId, navigate, carriedReturn, message]);
 
     // Handle navigation to samples tab
     const handleGoToSamples = useCallback(() => {

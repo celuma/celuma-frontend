@@ -3,9 +3,9 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-    Layout, Card, Button, message,
-    Space, Popconfirm, Switch, Spin, Avatar,
+    Layout, Card, Button, Space, Popconfirm, Switch, Spin, Avatar,
 } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { DeleteOutlined, MailOutlined, EditOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import FormField from "../components/ui/form_field";
@@ -172,6 +172,7 @@ interface UsersManagementProps {
 }
 
 function UsersManagement({ embedded = false }: UsersManagementProps) {
+    const message = useNotice();
     usePageTitle();
     const navigate = useNavigate();
     const { profile, loading: profileLoading, canManageUsers } = useUserProfile();
@@ -228,6 +229,7 @@ function UsersManagement({ embedded = false }: UsersManagementProps) {
             }
             loadData();
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [profileLoading, canManageUsers, navigate]);
 
     const loadData = async () => {

@@ -9,6 +9,7 @@ import SelectionCheckbox from "../ui/selection_checkbox";
 import CelumaButton from "../ui/button";
 import ActionButtonPanel, { type ActionButtonItem } from "../ui/action_button_panel";
 import ConfirmDialog from "../ui/confirm_dialog";
+import { showCelumaApiError } from "../../lib/celuma_feedback";
 
 type LabelsSectionProps = {
     labels: (Label | LabelWithInheritance)[];
@@ -141,7 +142,7 @@ export default function LabelsSection({
             setSearchTerm("");
             setView("list");
         } catch (error) {
-            console.error("Failed to create label:", error);
+            showCelumaApiError(error, "No se pudo crear la etiqueta.");
         } finally {
             setCreating(false);
         }

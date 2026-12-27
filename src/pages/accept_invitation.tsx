@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Card, Form, Input, Button, message, Typography, Spin, Tag } from "antd";
+import { Card, Form, Input, Button, Typography, Spin, Tag } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getErrorMessage } from "../lib/api_error";
@@ -19,6 +20,7 @@ interface InvitationInfo {
 }
 
 function AcceptInvitation() {
+    const message = useNotice();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const token = searchParams.get("token");
@@ -28,7 +30,7 @@ function AcceptInvitation() {
 
     useEffect(() => {
         if (!token) {
-            message.error("Token inválido");
+            message.error("El enlace no es válido o ya expiró");
             navigate("/login");
             return;
         }
@@ -55,7 +57,7 @@ function AcceptInvitation() {
                 setVerifying(false);
             }
         })();
-    }, [token, navigate]);
+    }, [token, navigate, message]);
 
     const handleSubmit = async (values: { username?: string; password: string; confirm_password: string }) => {
         if (values.password !== values.confirm_password) {

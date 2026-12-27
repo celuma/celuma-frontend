@@ -176,7 +176,7 @@ const Profile: React.FC<ProfileProps> = ({ embedded = false }) => {
         try {
             setSavingProfile(true);
             const token = getAuthToken();
-            if (!token) throw new Error("No authentication token found");
+            if (!token) throw new Error("Tu sesión expiró. Vuelve a iniciar sesión.");
             const response = await fetch(`${apiBase()}/v1/auth/me`, {
                 method: "PUT",
                 headers: { "Authorization": token, "Content-Type": "application/json" },
@@ -201,7 +201,7 @@ const Profile: React.FC<ProfileProps> = ({ embedded = false }) => {
         try {
             setSavingPassword(true);
             const token = getAuthToken();
-            if (!token) throw new Error("No authentication token found");
+            if (!token) throw new Error("Tu sesión expiró. Vuelve a iniciar sesión.");
             const response = await fetch(`${apiBase()}/v1/auth/me`, {
                 method: "PUT",
                 headers: { "Authorization": token, "Content-Type": "application/json" },

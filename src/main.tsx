@@ -1,5 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App as AntApp, ConfigProvider } from "antd";
+import esES from "antd/locale/es_ES";
+import "dayjs/locale/es";
 import {
     createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider,
 } from "react-router-dom";
@@ -184,7 +186,7 @@ const router = createBrowserRouter(
 );
 
 createRoot(document.getElementById("root")!).render(
-    <ConfigProvider theme={{
+    <ConfigProvider locale={esES} theme={{
         token: {
             colorPrimary: "#49b6ad",
             colorLink: "#49b6ad",
