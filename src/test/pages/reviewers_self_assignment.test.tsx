@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { App as AntApp } from "antd";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReviewersManagement from "../../pages/reviewers_management";
@@ -36,5 +37,16 @@ describe("Revisores: self-assignment (#100)", () => {
         fireEvent.mouseDown(screen.getByRole("combobox"));
         expect((await screen.findAllByText(/Admin Ajeno/)).length).toBeGreaterThan(0);
         expect(screen.queryByText(/Admin Propio/)).toBeNull();
+    });
+
+    it("shows the success message after assigning another user", async () => {
+        render(<AntApp><MemoryRouter><ReviewersManagement embedded /></MemoryRouter></AntApp>);
+        const open = screen.getByRole("button", { name: /Agregar Revisor/ }) as HTMLButtonElement;
+        await waitFor(() => expect(open.disabled).toBe(false));
+        fireEvent.click(open);
+        fireEvent.mouseDown(screen.getByRole("combobox"));
+        fireEvent.click(await screen.findByText(/Admin Ajeno ·/, { selector: ".ant-select-item-option-content" }));
+        fireEvent.click(screen.getByRole("button", { name: "Agregar" }));
+        expect(await screen.findByText("Admin Ajeno ahora es revisor")).toBeTruthy();
     });
 });

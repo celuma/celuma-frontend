@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-    Layout, Card, Button, message,
+    Layout, Card, Button,
     Space, Popconfirm, Spin, Avatar,
 } from "antd";
 import {
@@ -23,6 +23,7 @@ import type { ColumnsType } from "antd/es/table";
 import { useUserProfile } from "../hooks/use_user_profile";
 import { usePageTitle } from "../hooks/use_page_title";
 import { getErrorMessage } from "../lib/api_error";
+import { useNotice } from "../hooks/use_notice";
 
 const REVIEWER_ROLE = "reviewer";
 // Only users who already hold one of these roles may be promoted to Revisor.
@@ -103,6 +104,7 @@ interface ReviewersManagementProps {
 function ReviewersManagement({ embedded = false }: ReviewersManagementProps) {
     usePageTitle();
     const navigate = useNavigate();
+    const message = useNotice();
     const { profile, loading: profileLoading, canManageUsers } = useUserProfile();
 
     const [loading, setLoading] = useState(false);
