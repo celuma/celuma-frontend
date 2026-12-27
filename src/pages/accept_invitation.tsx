@@ -29,7 +29,7 @@ function AcceptInvitation() {
 
     useEffect(() => {
         if (!token) {
-            message.error("Token inválido");
+            message.error("El enlace no es válido o ya expiró");
             navigate("/login");
             return;
         }
