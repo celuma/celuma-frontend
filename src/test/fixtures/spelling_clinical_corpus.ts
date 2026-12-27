@@ -16,6 +16,14 @@ export const OWNER_EXAMPLES = ["inmunohistoquímicos", "histológicos", "negativ
 /** Correctly written forms that must NOT be reported. */
 export const VALID_FORMS: readonly string[] = [
     ...OWNER_EXAMPLES,
+    // further words supplied by the owner
+    "dismórfico", "trabécula", "morcelado", "pleomorfa", "divertículo",
+    "formaldehído", "fecalito", "obliteración", "sacular", "ahulada", "litos", "autolisis", "colecistitis",
+    "colesterolosis", "focalmente", "piocolecistitis", "fibrinopurulenta", "cervicovaginal", "cervicovaginitis",
+    "exfoliación", "cariopicnótico", "estrogénica", "NILM", "parabasal", "valorable", "vaginosis", "hemático",
+    "dismórficos", "trabéculas", "detrusor", "vesico", "prostática", "nucleomegalia", "morcelados", "colorrectal",
+    "puntaje", "mesorrecto", "pleomorfas", "paracortical", "lipomatosis", "linfoplasmocitosis", "divertículos",
+    "anastomótica", "anastomóticas",
     // owner examples, other inflections
     "inmunohistoquímico", "inmunohistoquímica", "inmunohistoquímicas", "histológico", "histológica", "histológicas",
     "negatividades",

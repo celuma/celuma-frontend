@@ -30,6 +30,45 @@ histológico/GS
 inmunohistoquímico/GS
 negatividad/S
 
+## owner-terms-2 | R | Further words the owner supplied as correctly written
+formaldehído/S
+fecalito/S
+obliteración/S
+sacular/S
+ahulado/GS
+lito/S
+autolisis
+colecistitis
+colesterolosis
+focalmente
+piocolecistitis
+fibrinopurulento/GS
+cervicovaginal/S
+cervicovaginitis
+exfoliación/S
+cariopicnótico/GS
+estrogénico/GS
+NILM
+parabasal/S
+valorable/S
+vaginosis
+hemático/GS
+dismórfico/GS
+trabécula/S
+detrusor/S
+vesico
+nucleomegalia/S
+morcelado/GS
+colorrectal/S
+puntaje/S
+mesorrecto/S
+pleomorfo/GS
+paracortical/S
+lipomatosis
+linfoplasmocitosis
+divertículo/S
+anastomótico/GS
+
 ## processes-lesions | T | Pathological processes and lesion types
 adenocarcinoma/S
 adenoma/S
