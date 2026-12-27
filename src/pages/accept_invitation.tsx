@@ -4,6 +4,7 @@ import { useNotice } from "../hooks/use_notice";
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getErrorMessage } from "../lib/api_error";
+import { USERNAME_NO_SPACES, USERNAME_SPACES_MESSAGE } from "../lib/username";
 
 const { Title, Paragraph } = Typography;
 
@@ -130,6 +131,7 @@ function AcceptInvitation() {
                             <Form.Item
                                 name="username"
                                 label="Usuario (opcional)"
+                                rules={[{ pattern: USERNAME_NO_SPACES, message: USERNAME_SPACES_MESSAGE }]}
                             >
                                 <Input 
                                     prefix={<UserOutlined />}
