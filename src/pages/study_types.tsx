@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Layout, Card, Button, message, Space, Switch } from "antd";
+import { Layout, Card, Button, Space, Switch } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { EditOutlined, DeleteOutlined, StopOutlined } from "@ant-design/icons";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -155,6 +156,7 @@ interface StudyTypesProps {
 }
 
 function StudyTypes({ embedded = false }: StudyTypesProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const [loading, setLoading] = useState(false);
@@ -212,6 +214,7 @@ function StudyTypes({ embedded = false }: StudyTypesProps) {
     useEffect(() => {
         loadStudyTypes();
         loadTemplates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const loadStudyTypes = async (withRemoved = showRemovedRef.current) => {

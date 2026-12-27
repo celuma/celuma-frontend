@@ -191,7 +191,7 @@ function BranchForm({ embedded = false }: Props) {
                 const saved = await requestJSON<typeof base, BranchDetailResponse>("PUT", `/v1/branches/${branchId}`, base);
                 navigate(`${basePath}/${saved.id}`, { replace: true });
             } else {
-                if (!session.tenantId) throw new Error("Falta el contexto de tenant en la sesión.");
+                if (!session.tenantId) throw new Error("Tu sesión está incompleta. Cierra sesión y vuelve a entrar.");
                 const payload = { tenant_id: session.tenantId, ...base };
                 const saved = await requestJSON<typeof payload, BranchDetailResponse>("POST", "/v1/branches/", payload);
                 navigate(`${basePath}/${saved.id}`, { replace: true });

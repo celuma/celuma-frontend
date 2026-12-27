@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Layout, Card, Spin, message, Upload, InputNumber, ColorPicker, Divider, Typography, Select as AntSelect } from "antd";
+import { Layout, Card, Spin, Upload, InputNumber, ColorPicker, Divider, Typography, Select as AntSelect } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { UploadOutlined, DeleteOutlined, FileTextOutlined, PictureOutlined, SafetyCertificateOutlined, BgColorsOutlined } from "@ant-design/icons";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { RcFile } from "antd/es/upload/interface";
@@ -156,6 +157,7 @@ interface ReportLetterheadEditorProps {
  * report-letterhead-version-contract.md.
  */
 function ReportLetterheadEditor({ embedded = false }: ReportLetterheadEditorProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { letterheadId } = useParams<{ letterheadId: string }>();
     const [searchParams] = useSearchParams();

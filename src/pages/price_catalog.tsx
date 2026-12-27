@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Layout, Card, Button, message, Space, Popconfirm, Switch } from "antd";
+import { Layout, Card, Button, Space, Popconfirm, Switch } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { EditOutlined, DeleteOutlined } from "@ant-design/icons";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -140,6 +141,7 @@ interface PriceCatalogProps {
 }
 
 function PriceCatalog({ embedded = false }: PriceCatalogProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const [loading, setLoading] = useState(false);
@@ -174,6 +176,7 @@ function PriceCatalog({ embedded = false }: PriceCatalogProps) {
     useEffect(() => {
         loadPrices();
         loadStudyTypes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const loadPrices = async () => {

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Card, Form, Input, Button, message, Typography } from "antd";
+import { Card, Form, Input, Button, Typography } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { MailOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 
@@ -10,6 +11,7 @@ function getApiBase(): string {
 }
 
 function PasswordResetRequest() {
+    const message = useNotice();
     const navigate = useNavigate();
     const [loading, setLoading] = useState(false);
     const [submitted, setSubmitted] = useState(false);

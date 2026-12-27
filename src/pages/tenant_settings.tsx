@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Layout, Card, Upload, Image, message } from "antd";
+import { Layout, Card, Upload, Image } from "antd";
+import { useNotice } from "../hooks/use_notice";
 import { UploadOutlined, LockOutlined, ShopOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import SidebarCeluma from "../components/ui/sidebar_menu";
@@ -90,6 +91,7 @@ interface TenantSettingsProps {
 }
 
 function TenantSettings({ embedded = false }: TenantSettingsProps) {
+    const message = useNotice();
     const navigate = useNavigate();
     const { canManageTenant } = useUserProfile();
     const [loading, setLoading] = useState(false);
@@ -133,7 +135,7 @@ function TenantSettings({ embedded = false }: TenantSettingsProps) {
         try {
             const tenantId = localStorage.getItem("tenant_id") || sessionStorage.getItem("tenant_id");
             if (!tenantId) {
-                message.error("No se encontró el identificador de la empresa");
+                message.error("Tu sesión está incompleta. Cierra sesión y vuelve a entrar.");
                 return;
             }
             const data = await getJSON<TenantInfo>(`/v1/tenants/${tenantId}`);
