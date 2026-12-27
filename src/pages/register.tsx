@@ -12,6 +12,7 @@ import Button from "../components/ui/button";
 import ErrorText from "../components/ui/error_text";
 import { cardTitleStyle, cardStyle, tokens } from "../components/design/tokens";
 import { getErrorMessage, formatHttpError } from "../lib/api_error";
+import { usernameSchema } from "../lib/username";
 
 function getApiBase(): string {
     return import.meta.env.DEV ? "/api" : (import.meta.env.VITE_API_BASE_URL || "/api");
@@ -67,7 +68,7 @@ const branchSchema = z.object({
 });
 const userSchema = z.object({
     email: z.string().nonempty("El email es requerido.").email("Email inválido."),
-    username: z.string().optional(),
+    username: usernameSchema.optional(),
     password: z.string()
         .nonempty("La contraseña es obligatoria.")
         .min(8, "Mínimo 8 caracteres.")

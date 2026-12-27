@@ -29,6 +29,7 @@ import { useUserProfile } from "../hooks/use_user_profile";
 import { usePageTitle } from "../hooks/use_page_title";
 import { roleDisplayName, roleColor, hasFullBranchAccess } from "../lib/rbac";
 import { getErrorMessage } from "../lib/api_error";
+import { usernameSchema } from "../lib/username";
 
 const getInitials = (fullName?: string | null): string => {
     if (!fullName) return "U";
@@ -48,7 +49,7 @@ const createUserSchema = z.object({
     first_name: z.string().trim().nonempty("El nombre es obligatorio."),
     last_name: z.string().trim().nonempty("El apellido es obligatorio."),
     email: z.string().nonempty("El email es obligatorio.").email("Email inválido."),
-    username: z.string().optional(),
+    username: usernameSchema.optional(),
     roles: z.array(z.string()).min(1, "Asigna al menos un rol."),
     is_active: z.boolean().optional(),
     password: z
@@ -70,7 +71,7 @@ type CreateUserFormData = z.infer<typeof createUserSchema>;
 
 const editUserSchema = z.object({
     email: z.string().nonempty("El email es obligatorio.").email("Email inválido."),
-    username: z.string().optional(),
+    username: usernameSchema.optional(),
     first_name: z.string().trim().nonempty("El nombre es obligatorio."),
     last_name: z.string().trim().nonempty("El apellido es obligatorio."),
     roles: z.array(z.string()).min(1, "Asigna al menos un rol."),
